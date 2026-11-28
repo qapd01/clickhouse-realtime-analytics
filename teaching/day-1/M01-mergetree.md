@@ -2,7 +2,7 @@
 
 **Day 1 · 09:45–10:35 (บรรยาย + เดโม 50 นาที) · พัก 15 นาที · 10:50–11:35 (Lab 1 45 นาที)**  
 **สภาพแวดล้อม Lab:** ClickHouse `26.8` (LTS) บน Docker Compose (`make up-1`)  
-เอกสารชุดนี้ครอบคลุมโครงสร้างภายในของ `MergeTree` บนดิสก์ (Part Naming, Wide/Compact, Full/Packed, Codecs), การทำงานของ Adaptive Granularity & Sparse Primary Index, Background Merge (Horizontal vs Vertical), ปัญหา Part Explosion และ Lab 1 พร้อมเอกสารอ้างอิงทางการ
+เอกสารชุดนี้ครอบคลุมโครงสร้างภายในของ `MergeTree` บนดิสก์ (Part Naming, Wide/Compact), การทำงานของ Adaptive Granularity & Sparse Primary Index, Background Merge, ปัญหา Part Explosion และ Lab 1 พร้อมเอกสารอ้างอิงทางการ *(หมายเหตุ: Compression Codecs ย้ายไปสอนที่เดียวใน M02)*
 
 ---
 
@@ -10,7 +10,7 @@
 
 เมื่อจบ M01 ผู้เรียนจะสามารถ:
 1. อธิบายวงจรชีวิตของข้อมูลใน `MergeTree` ตั้งแต่ `INSERT` → **Part** → **Background Merge** และแยกความแตกต่างระหว่าง **Partition**, **Part** และ **Granule** ได้
-2. ถอดความหมายชื่อ Part และอธิบายความต่างของ **Wide vs Compact Part**, **Full vs Packed Storage** รวมถึงหน้าที่ของ `primary.idx` กับ `.mrk`/`.mrk2`/`.mrk3` ได้
+2. ถอดความหมายชื่อ Part และอธิบายความต่างของ **Wide vs Compact Part** รวมถึงหน้าที่ของ `primary.idx` กับ `.mrk`/`.mrk2`/`.mrk3` ได้
 3. อ่านจำนวน part, สถานะ `active`, `level` และขนาดข้อมูลจาก `system.parts` และ `system.merges` ได้
 4. ใช้ `EXPLAIN indexes = 1` เพื่อตรวจสอบว่า query ใช้ Sparse Primary Index (`binary search` หรือ `generic exclusion search`) และข้าม granule ได้หรือไม่
 5. ทำนายจำนวน part ที่เกิดจากการเขียนแบบทีละแถวเทียบกับแบบ batch ได้ก่อนรันจริง และอธิบายวิธีแก้ปัญหา `Too many parts`
@@ -21,16 +21,16 @@
 
 | เวลา | ช่วง | กิจกรรมและจุดเน้น |
 |---|---|---|
-| 09:45–10:00 | **1. Part, Storage Formats & Codecs** | `INSERT` → immutable part, ถอดรหัสชื่อ Part, Wide/Compact vs Full/Packed, Compression Codecs |
+| 09:45–10:00 | **1. Part & Storage Layout** | `INSERT` → immutable part, ถอดรหัสชื่อ Part, Wide vs Compact Part *(Packed Storage เป็น Optional 1 สไลด์)* |
 | 10:00–10:15 | **2. Adaptive Granularity & Sparse Index** | `index_granularity = 8192` & `index_granularity_bytes = 10 MiB`, ตัวอย่างบนกระดาน, `.mrk` / `.mrk2` / `.mrk3` |
 | 10:15–10:25 | **3. Live Demo (`EXPLAIN`)** | รัน `demo_events` เทียบ query ที่ใช้ vs ไม่ใช้ sorting key (`binary search` vs `generic exclusion`) |
-| 10:25–10:35 | **4. Background Merge & Part Explosion** | Snapshot isolation, Horizontal vs Vertical Merge, `parts_to_delay_insert` / `parts_to_throw_insert` |
+| 10:25–10:35 | **4. Background Merge & Part Explosion** | Snapshot isolation, `parts_to_delay_insert` / `parts_to_throw_insert` *(Vertical Merge เป็น Optional)* |
 | 10:35–10:50 | **พักเบรก (15 นาที)** | ผู้สอนเตรียมหน้าต่าง terminal สำหรับ `system.merges` (และช่วยผู้เรียนที่ Docker ยังติดขัด) |
 | 10:50–11:00 | **5. Lab 1 · Setup & Prediction** | ตั้งค่า `LAB_DB`, สร้างตารางทดสอบ, หยุด merge ชั่วคราว และให้ผู้เรียนกรอกผลทำนายก่อนรัน |
 | 11:00–11:20 | **6. Lab 1 · Execution & Merge** | รัน 12×1 insert vs 1×12 insert, เปิด merge กลับ และสังเกต `system.parts` / `system.merges` |
 | 11:20–11:35 | **7. Debrief + Checkpoint** | สรุปทางแก้ (Batching vs `async_insert`), ล้างความเข้าใจผิด, ตรวจ Checkpoint และส่งต่อ M02 |
 
-> **แผนสำรองหากเวลาขาด:** ช่วงบรรยายสามารถเกริ่น Codec เฉพาะทาง (`ALP`, `DoubleDelta`, `T64`) แบบย่อแล้วเก็บไปลงมือจริงใน M02; ส่วนช่วง Lab 1 **ห้ามตัด** ขั้นตอนให้ผู้เรียนทายผลและเทียบ `active_parts` (12 vs 1)
+> **แผนสำรองหากเวลาขาด:** ข้ามส่วน Optional (`Packed Storage`, `Vertical Merge`) และย่อ `generic exclusion search` เหลือ 1 ภาพ; ส่วนช่วง Lab 1 **ห้ามตัด** ขั้นตอนให้ผู้เรียนทายผลและเทียบ `active_parts` (12 vs 1)
 
 ---
 
@@ -56,15 +56,15 @@ flowchart TD
   - `2` = Merge `level` (Part ที่เพิ่ง `INSERT` ใหม่คือ `0` และเพิ่มขึ้นเมื่อถูก merge)
   - `11` = Mutation version (มีต่อท้ายเฉพาะเมื่อ Part ผ่านการทำ Mutation)
 
-### 1.2 สองแกนการจัดเก็บไฟล์ใน Part: Part Type vs Storage Format
-ClickHouse แยกโครงสร้างไฟล์ภายใน Part ออกเป็น **2 แกนที่ทำงานอิสระต่อกัน**:
+### 1.2 โครงสร้างไฟล์ใน Part: Wide vs Compact *(และ Optional: Full vs Packed)*
+ClickHouse แยกโครงสร้างไฟล์ภายใน Part ออกเป็น **Part Type** (เนื้อหาหลัก) และ **Storage Format** *(Optional สำหรับอ่านเพิ่มเติม)*:
 
 | แกนการจัดเก็บ | รูปแบบ | กลไกและเกณฑ์การทำงาน | ความเหมาะสมและข้อควรระวัง |
 |---|---|---|---|
-| **Part Type** (แยก/รวมคอลัมน์) | **Wide Part** | แยกไฟล์ `<col>.bin` และ `<col>.mrk2` รายคอลัมน์ | เหมาะกับ Part ใหญ่และคิวรีที่อ่านเฉพาะบางคอลัมน์ (Column Pruning เต็มที่) |
+| **Part Type** *(เนื้อหาหลัก)* | **Wide Part** | แยกไฟล์ `<col>.bin` และ `<col>.mrk2` รายคอลัมน์ | เหมาะกับ Part ใหญ่และคิวรีที่อ่านเฉพาะบางคอลัมน์ (Column Pruning เต็มที่) |
 | | **Compact Part** | รวมทุกคอลัมน์ใน `data.bin` + `data.mrk3` ไฟล์เดียว (ใช้เมื่อขนาดไบต์ **หรือ** จำนวนแถว น้อยกว่า `min_bytes_for_wide_part` / `min_rows_for_wide_part`) | ลด inode / file descriptor overhead สำหรับ Part เล็ก; แต่ `system.parts_columns` จะไม่แยกขนาดรายคอลัมน์ |
-| **Storage Format** (แยก/รวมไฟล์ใน Part) | **Full Storage** | เก็บแต่ละไฟล์ของ Part แยกเป็นไฟล์อิสระ (ค่าเริ่มต้น) | เหมาะกับ Local Disk |
-| | **Packed Storage** *(Opt-in, v25.10+)* | มัดรวมไฟล์ส่วนใหญ่ของ Part เป็นไฟล์ Archive เดียว เมื่อเข้าเงื่อนไขใดเงื่อนไขหนึ่ง: bytes < `min_bytes_for_full_part_storage`, rows < `min_rows_for_full_part_storage`, หรือ level < `min_level_for_full_part_storage` (ทั้ง 3 ค่าเริ่มต้นเป็น `0` = ปิด) | เหมาะมากกับ Object Storage (S3) เพื่อลดจำนวน S3 PUT/GET **ข้อควรระวัง:** เมื่อเขียนเป็น Packed แล้วจะ **Downgrade** กลับไปเวอร์ชันที่ไม่รองรับไม่ได้ |
+| **Storage Format** *(Optional / Reading)* | **Full Storage** | เก็บแต่ละไฟล์ของ Part แยกเป็นไฟล์อิสระ (ค่าเริ่มต้น) | เหมาะกับ Local Disk |
+| | **Packed Storage** *(Opt-in, v25.10+)* | มัดรวมไฟล์ส่วนใหญ่ของ Part เป็นไฟล์ Archive เดียวเมื่อเข้าเงื่อนไข `min_bytes/rows/level_for_full_part_storage` (ค่าเริ่มต้นเป็น `0` = ปิด) | เหมาะกับ Object Storage (S3) เพื่อลด S3 PUT/GET **ข้อควรระวัง:** เปิดใช้แล้ว **Downgrade** กลับรุ่นเก่าไม่ได้ |
 
 ```text
 [ตัวอย่างโครงสร้างไฟล์ใน Wide + Full Part]
@@ -79,19 +79,9 @@ ClickHouse แยกโครงสร้างไฟล์ภายใน Part 
 └── checksums.txt           # ตรวจความถูกต้องของไฟล์
 ```
 
-### 1.3 Compression Codecs & Pipelines (ปูพื้นก่อนลงมือใน M02)
-ต้นทุน CPU ในการแตกไฟล์มักน้อยกว่า Disk/Network I/O ที่ประหยัดได้มาก ClickHouse ให้ต่อ **Preparation Codec** เข้ากับ **General Compressor** เป็น Pipeline ได้ เช่น `CODEC(DoubleDelta, ZSTD(1))`:
+*(หมายเหตุ: รายละเอียด Compression Codecs เช่น `LZ4`, `ZSTD`, `DoubleDelta`, `Gorilla`/`ALP`, `T64` สอนรวมที่เดียวใน **M02** เพื่อไม่ให้เนื้อหาช่วงเช้าซ้ำซ้อน)*
 
-| Codec | ประเภท | ข้อมูลที่เหมาะ |
-|---|---|---|
-| **LZ4** | General (Default OSS) | ทั่วไป เน้นแตกไฟล์เร็วมาก ใช้ CPU ต่ำ |
-| **ZSTD(1..3)** | General (Default Cloud) | ต้องการอัตราบีบอัดสูงกว่า LZ4 (ไม่ควรเกินระดับ 3 เว้นแต่เขียนครั้งเดียวอ่านซ้ำบ่อย) |
-| **Delta / DoubleDelta** | Preparation | ลำดับตัวเลขหรือ Timestamp ที่เพิ่มสม่ำเสมอ (ต้องต่อด้วย `LZ4`/`ZSTD`) |
-| **Gorilla / ALP** | Specialized Float | ค่า `Float32`/`Float64` (`ALP` ใช้ scaled integer + bit-packing มักบีบอัด Float ได้ดีมาก) |
-| **T64** | Specialized Int | จำนวนเต็ม/วันที่ที่ช่วงค่าแคบกว่าชนิดข้อมูล (ห้ามใช้กับเลขสุ่ม) |
-| **ZXC** | General (Asymmetric) | ยอมบีบช้ากว่าเพื่อแลกกับการแตกไฟล์เร็วมาก (อยู่ระหว่าง LZ4 กับ ZSTD) |
-
-แหล่งอ้างอิง: [Table parts](https://clickhouse.com/docs/concepts/core-concepts/parts), [Understanding part types and storage formats](https://clickhouse.com/docs/resources/support-center/knowledge-base/data-management/understanding-part-types-and-storage-formats), [Table partitions](https://clickhouse.com/docs/concepts/core-concepts/partitions), [CODEC reference](https://clickhouse.com/docs/reference/statements/create/table/codec)
+แหล่งอ้างอิง: [Table parts](https://clickhouse.com/docs/concepts/core-concepts/parts), [Understanding part types and storage formats](https://clickhouse.com/docs/resources/support-center/knowledge-base/data-management/understanding-part-types-and-storage-formats), [Table partitions](https://clickhouse.com/docs/concepts/core-concepts/partitions)
 
 ---
 
@@ -208,7 +198,7 @@ SQL
 
 ## 4. Background Merge และปัญหา Part Explosion (10:25–10:35)
 
-### 4.1 วงจรการ Merge & Horizontal vs Vertical Merge
+### 4.1 วงจรการ Merge *(และ Optional: Horizontal vs Vertical Merge)*
 ```mermaid
 sequenceDiagram
     participant App
@@ -227,9 +217,7 @@ sequenceDiagram
 ```
 
 - **ไม่ใช่ Merge-on-Read:** `INSERT` เสร็จปุ๊บ `SELECT` เห็นข้อมูลทันทีโดยอ่านจาก **Snapshot ของ `active = 1` parts** การ merge เบื้องหลังจึงไม่บล็อกการอ่าน
-- **Horizontal vs Vertical Merge:**
-  - **Horizontal Merge:** โหลดทุกคอลัมน์พร้อมกันมา merge เร็วแต่กิน RAM ตามจำนวนคอลัมน์
-  - **Vertical Merge** (เปิดเป็นค่าเริ่มต้น `enable_vertical_merge_algorithm = 1`, เริ่มทำงานเมื่อจำนวนแถวถึง `vertical_merge_algorithm_min_rows_to_activate = 131072` และจำนวนคอลัมน์ถึงเกณฑ์): รวมคอลัมน์ Primary Key ก่อนแล้วค่อยทยอยรวมคอลัมน์ที่เหลือทีละคอลัมน์ ลด Peak RAM ของตารางที่มีหลายร้อยคอลัมน์ได้มาก
+- *(Optional / Reading)* **Horizontal vs Vertical Merge:** ปกติ Horizontal โหลดทุกคอลัมน์พร้อมกัน ส่วน **Vertical Merge** (`enable_vertical_merge_algorithm = 1`, ทำงานเมื่อ >= `131072` แถว) รวมคอลัมน์ Primary Key ก่อนแล้วค่อยไล่ทีละคอลัมน์เพื่อลด Peak RAM บนตารางที่มีหลายร้อยคอลัมน์
 
 ### 4.2 Part Explosion & Guardrails (เมื่อเขียนเล็กถี่เกินไป)
 ถ้าแอปยิง `INSERT` ทีละ 1 แถวต่อเนื่อง Background Merge จะรวมไม่ทัน ClickHouse จึงมีกลไกป้องกัน 3 ชั้น (ระดับตารางใน `MergeTree`):
