@@ -1,0 +1,121 @@
+services:
+  keeper-1:
+    image: clickhouse/clickhouse-keeper:26.8
+    container_name: ch-keeper-1
+    hostname: keeper-1
+    volumes:
+      - keeper1_data:/var/lib/clickhouse-keeper
+      - ./config/keeper-1.xml:/etc/clickhouse-keeper/keeper_config.xml:ro
+
+  keeper-2:
+    image: clickhouse/clickhouse-keeper:26.8
+    container_name: ch-keeper-2
+    hostname: keeper-2
+    volumes:
+      - keeper2_data:/var/lib/clickhouse-keeper
+      - ./config/keeper-2.xml:/etc/clickhouse-keeper/keeper_config.xml:ro
+
+  keeper-3:
+    image: clickhouse/clickhouse-keeper:26.8
+    container_name: ch-keeper-3
+    hostname: keeper-3
+    volumes:
+      - keeper3_data:/var/lib/clickhouse-keeper
+      - ./config/keeper-3.xml:/etc/clickhouse-keeper/keeper_config.xml:ro
+
+  ch-s1-r1:
+    image: clickhouse/clickhouse-server:26.8
+    container_name: ch-s1-r1
+    hostname: ch-s1-r1
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    environment:
+      SHARD: "01"
+      REPLICA: "r1"
+    volumes:
+      - ch_s1_r1_data:/var/lib/clickhouse
+      - ./config/cluster-2x2.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+    depends_on:
+      - keeper-1
+      - keeper-2
+      - keeper-3
+
+  ch-s1-r2:
+    image: clickhouse/clickhouse-server:26.8
+    container_name: ch-s1-r2
+    hostname: ch-s1-r2
+    ports:
+      - "8124:8123"
+      - "9001:9000"
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    environment:
+      SHARD: "01"
+      REPLICA: "r2"
+    volumes:
+      - ch_s1_r2_data:/var/lib/clickhouse
+      - ./config/cluster-2x2.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+    depends_on:
+      - keeper-1
+      - keeper-2
+      - keeper-3
+
+  ch-s2-r1:
+    image: clickhouse/clickhouse-server:26.8
+    container_name: ch-s2-r1
+    hostname: ch-s2-r1
+    ports:
+      - "8125:8123"
+      - "9002:9000"
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    environment:
+      SHARD: "02"
+      REPLICA: "r1"
+    volumes:
+      - ch_s2_r1_data:/var/lib/clickhouse
+      - ./config/cluster-2x2.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+    depends_on:
+      - keeper-1
+      - keeper-2
+      - keeper-3
+
+  ch-s2-r2:
+    image: clickhouse/clickhouse-server:26.8
+    container_name: ch-s2-r2
+    hostname: ch-s2-r2
+    ports:
+      - "8126:8123"
+      - "9003:9000"
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    environment:
+      SHARD: "02"
+      REPLICA: "r2"
+    volumes:
+      - ch_s2_r2_data:/var/lib/clickhouse
+      - ./config/cluster-2x2.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+    depends_on:
+      - keeper-1
+      - keeper-2
+      - keeper-3
+
+volumes:
+  keeper1_data:
+  keeper2_data:
+  keeper3_data:
+  ch_s1_r1_data:
+  ch_s1_r2_data:
+  ch_s2_r1_data:
+  ch_s2_r2_data:
