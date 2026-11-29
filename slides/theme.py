@@ -600,6 +600,8 @@ def add_lab_slide(
     steps: list[str],
     expected: list[str],
     notes: str = "",
+    steps_heading: str = "ขั้นตอนลงมือทำ (Hands-On Steps)",
+    expected_heading: str = "จุดตรวจ & ผลที่ต้องเห็น (Checkpoint)",
 ):
     slide = _blank_slide(prs)
     _set_bg(slide, C_WHITE)
@@ -631,7 +633,7 @@ def add_lab_slide(
     tf_l.word_wrap = True
     pl0 = tf_l.paragraphs[0]
     rl0 = pl0.add_run()
-    rl0.text = "ขั้นตอนลงมือทำ (Hands-On Steps)"
+    rl0.text = steps_heading
     rl0.font.name = FONT_BODY
     rl0.font.size = Pt(17)
     rl0.font.bold = True
@@ -655,7 +657,7 @@ def add_lab_slide(
     tf_r.word_wrap = True
     pr0 = tf_r.paragraphs[0]
     rr0 = pr0.add_run()
-    rr0.text = "จุดตรวจ & ผลที่ต้องเห็น (Checkpoint)"
+    rr0.text = expected_heading
     rr0.font.name = FONT_BODY
     rr0.font.size = Pt(17)
     rr0.font.bold = True

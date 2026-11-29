@@ -1,8 +1,11 @@
-"""Generate slides/day-1.pptx (M00–M07) using Clean Light theme."""
+"""Generate slides/th/day-1.pptx (M00–M07, Thai) using Clean Light theme."""
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from theme import (
     C_BLUE,
     C_GOLD,

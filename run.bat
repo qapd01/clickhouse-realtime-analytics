@@ -133,8 +133,10 @@ if /I "%WITH_LAG%"=="yes" (
 exit /b 0
 
 :slides
-uv run --with python-pptx python slides/build_day1.py || exit /b 1
-uv run --with python-pptx python slides/build_day2.py
+uv run --with python-pptx python slides/th/build_day1.py || exit /b 1
+uv run --with python-pptx python slides/th/build_day2.py || exit /b 1
+uv run --with python-pptx python slides/en/build_day1.py || exit /b 1
+uv run --with python-pptx python slides/en/build_day2.py
 exit /b %errorlevel%
 
 :help
@@ -150,5 +152,5 @@ echo   seed-incidents         Seed Lab 6 Cases 1-3 on ch-single
 echo   up-cluster             Start 2x2 Cluster + 3 Keepers
 echo   down-cluster           Stop cluster and remove volumes
 echo   seed-incidents-cluster Seed Lab 6 Cases 1-4 on cluster-2x2
-echo   slides                 Rebuild slides\day-1.pptx and day-2.pptx
+echo   slides                 Rebuild TH and EN slides (slides\th and slides\en)
 exit /b 0

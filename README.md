@@ -82,15 +82,25 @@ run.bat down-cluster
 
 ## Slides (PowerPoint / Google Slides)
 
-Pre-built editable `.pptx` decks (Clean Light theme + Thai Speaker Notes):
-- `slides/day-1.pptx` — Day 1 (M00–M07, 26 slides)
-- `slides/day-2.pptx` — Day 2 (M08–M12, Quiz & Capstone, 20 slides)
+Pre-built editable `.pptx` decks (Clean Light theme, available in both **Thai** and **English**):
 
-Rebuild slides after editing `slides/build_day1.py` or `slides/build_day2.py`:
+- **Thai (`slides/th/`):**
+  - `slides/th/day-1.pptx` — Day 1 (M00–M07, 26 slides + Thai Speaker Notes)
+  - `slides/th/day-2.pptx` — Day 2 (M08–M12, Quiz & Capstone, 20 slides + Thai Speaker Notes)
+- **English (`slides/en/`):**
+  - `slides/en/day-1.pptx` — Day 1 (M00–M07, 26 slides + English Speaker Notes)
+  - `slides/en/day-2.pptx` — Day 2 (M08–M12, Quiz & Capstone, 20 slides + English Speaker Notes)
+
+Rebuild slides after editing scripts under `slides/th/` or `slides/en/`:
 
 ```bash
-uv run --with python-pptx python slides/build_day1.py
-uv run --with python-pptx python slides/build_day2.py
+# Thai decks
+uv run --with python-pptx python slides/th/build_day1.py
+uv run --with python-pptx python slides/th/build_day2.py
+
+# English decks
+uv run --with python-pptx python slides/en/build_day1.py
+uv run --with python-pptx python slides/en/build_day2.py
 ```
 
 ## Repository Structure

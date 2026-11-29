@@ -1,8 +1,11 @@
-"""Generate slides/day-2.pptx (M08–M12 + Lab 4, 5, 6, 7 + Quiz & Capstone)."""
+"""Generate slides/th/day-2.pptx (M08–M12 + Lab 4, 5, 6, 7 + Quiz & Capstone, Thai)."""
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from theme import (
     C_BLUE,
     C_GOLD,
