@@ -1,24 +1,61 @@
-# Real-time Analytics with ClickHouse (2-Day Course Lab)
+# Real-Time Analytics with ClickHouse (2-Day Workshop)
+
+Hands-on workshop materials, ShopFlow SQL dataset, Docker labs, teaching guides, and slides for **Real-Time Analytics with ClickHouse — From Zero to Production** (ClickHouse `26.8` LTS).
 
 ## Quick Start
 
 ```bash
-# Single-node (Labs 1, 2, 5, 6, 7)
+# 1. Start single-node ClickHouse & load ShopFlow dataset (Labs 0, 1, 2, 3, 5, 6, 7)
 make up-1
+make setup
 
-# Single-node + Redpanda (Lab 3)
+# Run lab solutions & checkpoints
+make lab1    # MergeTree, parts & part explosion
+make lab2    # Data modeling A/B benchmark
+make lab3    # Batch, async_insert & deduplication
+make lab5    # Materialized View real-time pipeline
+make lab7    # TTL & native backup/restore
+
+# Lab 6: Incident drill (Cases 1–3 on single-node)
+make seed-incidents
+make lab6
+
+# Optional: Single-node + Redpanda (Kafka streaming demo)
 make up-streaming
 
-# Cluster 2x2 + 3 Keepers (Lab 4)
+# Stop single-node before starting the cluster (ports 8123/9000)
+make down-1
+
+# 2. Start 2x2 Cluster + 3 Keepers (Lab 4 & Incident Case 4)
 make up-cluster
+make lab4
+make seed-incidents-cluster
+
+# Tear down cluster
+make down-cluster
 ```
 
-## Structure
+## Slides (PowerPoint / Google Slides)
 
-- `compose/` — Docker Compose files (`single-node.yml`, `cluster-2x2.yml`, `config/`)
-- `labs/01..07` — `starter.sql`, `solution.sql`, `checkpoint.sql`
-- `incidents/` — Seed scripts for Lab 06 incident drill
-- `modules/` — Detailed module outlines (M00–M12)
-- `course-outline.md` — Master 2-day course outline
-- `docs-sources.md` — Verification notes against ClickHouse docs
-# clickhouse-realtime-analytics
+Pre-built editable `.pptx` decks (Clean Light theme + Thai Speaker Notes):
+- `slides/day-1.pptx` — Day 1 (M00–M07, 26 slides)
+- `slides/day-2.pptx` — Day 2 (M08–M12, Quiz & Capstone, 20 slides)
+
+Rebuild slides after editing `slides/build_day1.py` or `slides/build_day2.py`:
+
+```bash
+uv run --with python-pptx python slides/build_day1.py
+uv run --with python-pptx python slides/build_day2.py
+```
+
+## Repository Structure
+
+- `compose/` — Docker Compose files (`single-node.yml`, `cluster-2x2.yml`) and XML configs (`config/`)
+- `sql/00_setup.sql` — ShopFlow dataset generator (`dim_products` 50k, `dim_users` 1M, `gen_events` 10M)
+- `labs/01..07/` — Hands-on SQL labs (`starter.sql`, `solution.sql`, `checkpoint.sql`)
+- `incidents/` — Incident seeding script (`seed-incidents.sh`) for Lab 6
+- `teaching/day-1/` & `teaching/day-2/` — Full Thai teaching guides, scripts, diagrams, Quiz 10 ข้อ & Capstone rubric (M00–M12)
+- `slides/` — Editable `.pptx` decks and `python-pptx` build scripts
+- `modules/` — Module outlines and objectives (M00–M12)
+- `course-outline.md` — Master 2-day course outline, pacing & cut list
+- `docs-sources.md` — ClickHouse `26.8` LTS docs verification & test log

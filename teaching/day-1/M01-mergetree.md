@@ -26,11 +26,11 @@
 | 10:15–10:25 | **3. Live Demo (`EXPLAIN`)** | รัน `demo_events` เทียบ query ที่ใช้ vs ไม่ใช้ sorting key (`binary search` vs `generic exclusion`) |
 | 10:25–10:35 | **4. Background Merge & Part Explosion** | Snapshot isolation, `parts_to_delay_insert` / `parts_to_throw_insert` *(Vertical Merge เป็น Optional)* |
 | 10:35–10:50 | **พักเบรก (15 นาที)** | ผู้สอนเตรียมหน้าต่าง terminal สำหรับ `system.merges` (และช่วยผู้เรียนที่ Docker ยังติดขัด) |
-| 10:50–11:00 | **5. Lab 1 · Setup & Prediction** | ตั้งค่า `LAB_DB`, สร้างตารางทดสอบ, หยุด merge ชั่วคราว และให้ผู้เรียนกรอกผลทำนายก่อนรัน |
-| 11:00–11:20 | **6. Lab 1 · Execution & Merge** | รัน 12×1 insert vs 1×12 insert, เปิด merge กลับ และสังเกต `system.parts` / `system.merges` |
-| 11:20–11:35 | **7. Debrief + Checkpoint** | สรุปทางแก้ (Batching vs `async_insert`), ล้างความเข้าใจผิด, ตรวจ Checkpoint และส่งต่อ M02 |
+| 10:50–11:00 | **5. Lab 1 · Setup & Prediction** | รัน `make setup` เตรียม `shopflow.gen_events`, เปิด `labs/01-anatomy/starter.sql`, หยุด merge ชั่วคราว และให้ผู้เรียนกรอกผลทำนายก่อนรัน |
+| 11:00–11:20 | **6. Lab 1 · Execution & `EXPLAIN`** | รัน 5×1 insert (`events_tiny`) vs 1×1,000,000 batch (`events_v1`), ตรวจ `system.parts`, เปิด merge กลับ และรัน `EXPLAIN indexes = 1` |
+| 11:20–11:35 | **7. Debrief + Checkpoint** | ตรวจ `labs/01-anatomy/checkpoint.sql`, สรุปทางแก้ (Batching vs `async_insert`), ล้างความเข้าใจผิด และส่งต่อ M02 |
 
-> **แผนสำรองหากเวลาขาด:** ข้ามส่วน Optional (`Packed Storage`, `Vertical Merge`) และย่อ `generic exclusion search` เหลือ 1 ภาพ; ส่วนช่วง Lab 1 **ห้ามตัด** ขั้นตอนให้ผู้เรียนทายผลและเทียบ `active_parts` (12 vs 1)
+> **แผนสำรองหากเวลาขาด:** ข้ามส่วน Optional (`Packed Storage`, `Vertical Merge`) และย่อ `generic exclusion search` เหลือ 1 ภาพ; ส่วนช่วง Lab 1 **ห้ามตัด** ขั้นตอนให้ผู้เรียนทายผลและเทียบ `active_parts` + `part_type` (`events_tiny` 5 Compact parts vs `events_v1` 1 Wide part)
 
 ---
 
@@ -231,96 +231,95 @@ sequenceDiagram
 
 ---
 
-## 5. Lab 1 · ข้อมูลเท่ากัน จำนวน Part ต่างกันอย่างไร (10:50–11:35)
+## 5. Lab 1 · MergeTree, Parts & Part Explosion บน ShopFlow (10:50–11:35)
 
-ให้ผู้เรียนทำงานเป็นคู่ (ใช้ terminal เดิมที่มี `ch_lab` จากช่วงเดโม หรือรันชุดตั้งค่า `LAB_DB` ใหม่)
+ไฟล์แล็บ: `labs/01-anatomy/starter.sql` · เฉลย: `labs/01-anatomy/solution.sql` · ตรวจผล: `labs/01-anatomy/checkpoint.sql`  
+ก่อนเริ่มแล็บ ให้รัน `make setup` จากรากโปรเจกต์เพื่อสร้างฐานข้อมูล `shopflow` และ view จำลองข้อมูล `shopflow.gen_events` (ผู้สอนสามารถรันทั้งชุดได้ด้วย `make lab1` เพื่อตรวจผลล่วงหน้า)
 
 ### ขั้นที่ 1: ทำนายผลก่อนรัน (Prediction Sheet)
-ให้แต่ละคู่เขียนคำตอบก่อนรันคำสั่ง:
-- `small_writes` (insert 1 แถว × 12 ครั้ง ขณะหยุด merge): จะมีกี่ `active_parts` และกี่ `rows`?
-- `batch_writes` (insert 12 แถว × 1 ครั้ง ขณะหยุด merge): จะมีกี่ `active_parts` และกี่ `rows`?
-- เมื่อเปิด merge กลับ `small_writes` ควรเหลือ active parts กี่ก้อน และ `total_rows` เปลี่ยนหรือไม่?
+ให้ผู้เรียนจับคู่และเขียนคำตอบก่อนรันคำสั่ง:
+- `shopflow.events_tiny` (insert ทีละ 1 แถว × 5 ครั้ง ขณะหยุด merge): จะมีกี่ `active_parts`, เป็น `Compact` หรือ `Wide`?
+- `shopflow.events_v1` (batch insert 1,000,000 แถว × 1 ครั้ง): จะมีกี่ `active_parts`, เป็น `Compact` หรือ `Wide`?
+- เมื่อรัน `EXPLAIN indexes = 1` บน `events_v1` โดยกรอง `event_time` ช่วง 1 วัน (จากข้อมูลทั้งหมด 30 วัน) จะใช้ `Search Algorithm` แบบใด และคาดว่าจะอ่านกี่ granule?
 
 ### ขั้นที่ 2: สร้างตาราง หยุด Merge ชั่วคราว และ Insert เทียบกัน
-```bash
-ch_lab --multiquery <<'SQL'
-CREATE TABLE small_writes (event_id UInt64)
-ENGINE = MergeTree ORDER BY event_id;
+ให้ผู้เรียนเปิด `labs/01-anatomy/starter.sql` แล้วเขียน/รันผ่าน `docker exec -i ch-single clickhouse-client --multiquery` (ตัวอย่างเฉลยจาก `labs/01-anatomy/solution.sql`):
 
-CREATE TABLE batch_writes (event_id UInt64)
-ENGINE = MergeTree ORDER BY event_id;
+```sql
+DROP TABLE IF EXISTS shopflow.events_tiny;
+DROP TABLE IF EXISTS shopflow.events_v1;
 
-SYSTEM STOP MERGES small_writes;
-SYSTEM STOP MERGES batch_writes;
-SQL
+CREATE TABLE shopflow.events_v1
+(
+    event_time DateTime,
+    user_id    UInt32,
+    product_id UInt32,
+    event_type String,
+    device     String,
+    country    String,
+    amount     Decimal(10, 2)
+)
+ENGINE = MergeTree
+ORDER BY event_time;
 
-for ((i = 0; i < 12; i++)); do
-  ch_lab --query "INSERT INTO small_writes SETTINGS async_insert = 0 VALUES ($i)" || break
-done
+CREATE TABLE shopflow.events_tiny AS shopflow.events_v1;
 
-ch_lab --query 'INSERT INTO batch_writes SETTINGS async_insert = 0 SELECT number FROM numbers(12)'
+-- 1) หยุด merge ชั่วคราว แล้วลอง insert ทีละแถว 5 รอบ -> จะเกิด 5 parts
+SYSTEM STOP MERGES shopflow.events_tiny;
+INSERT INTO shopflow.events_tiny SETTINGS async_insert = 0 SELECT * FROM shopflow.gen_events LIMIT 1;
+INSERT INTO shopflow.events_tiny SETTINGS async_insert = 0 SELECT * FROM shopflow.gen_events LIMIT 1;
+INSERT INTO shopflow.events_tiny SETTINGS async_insert = 0 SELECT * FROM shopflow.gen_events LIMIT 1;
+INSERT INTO shopflow.events_tiny SETTINGS async_insert = 0 SELECT * FROM shopflow.gen_events LIMIT 1;
+INSERT INTO shopflow.events_tiny SETTINGS async_insert = 0 SELECT * FROM shopflow.gen_events LIMIT 1;
+
+-- 2) Insert ก้อนใหญ่ 1 ครั้ง (1,000,000 แถว) เข้า events_v1
+INSERT INTO shopflow.events_v1
+SELECT * FROM shopflow.gen_events LIMIT 1000000;
 ```
 
-### ขั้นที่ 3: ตรวจผลก่อนเปิด Merge
-```bash
-ch_lab --query "
-  SELECT
-      table,
-      count() AS active_parts,
-      sum(rows) AS total_rows,
-      any(part_type) AS part_type,
-      sum(bytes_on_disk) AS total_bytes
-  FROM system.parts
-  WHERE database = currentDatabase()
-    AND table IN ('small_writes', 'batch_writes')
-    AND active
-  GROUP BY table
-  ORDER BY table"
-```
-
-**ผลที่คาดก่อนเปิด merge:**
-
-| `table` | `active_parts` | `total_rows` | `part_type` | ข้อสังเกต |
-|---|---:|---:|---|---|
-| `batch_writes` | `1` | `12` | `Compact` | กินพื้นที่น้อยกว่าเพราะมี metadata แค่ 1 ชุด |
-| `small_writes` | `12` | `12` | `Compact` | กินพื้นที่มากกว่าหลายเท่า ทั้งที่จำนวนแถวเท่ากัน |
-
-### ขั้นที่ 4: เปิด Merge กลับ และสังเกตการทำงานเบื้องหลัง
-```bash
-ch_lab --multiquery <<'SQL'
-SYSTEM START MERGES small_writes;
-SYSTEM START MERGES batch_writes;
-
-SELECT table, elapsed, progress, num_parts
-FROM system.merges
-WHERE database = currentDatabase() AND table = 'small_writes';
-
-SELECT active, count() AS parts, sum(rows) AS rows_in_parts, max(level) AS max_level
+### ขั้นที่ 3: ตรวจผลใน `system.parts` ก่อนเปิด Merge
+```sql
+SELECT
+    table,
+    part_type,
+    count() AS active_parts,
+    sum(rows) AS total_rows,
+    formatReadableSize(sum(bytes_on_disk)) AS disk_size
 FROM system.parts
-WHERE database = currentDatabase() AND table = 'small_writes'
-GROUP BY active
-ORDER BY active DESC;
-SQL
+WHERE database = 'shopflow' AND table IN ('events_tiny', 'events_v1') AND active
+GROUP BY table, part_type
+ORDER BY table;
 ```
 
-- **สิ่งที่ต้องชี้ให้เห็น:** `active = 1` ลดลง (จาก 12 เหลือ 1), `max_level` เพิ่มขึ้น (0 → 1), อาจเห็น `active = 0` ค้างชั่วคราวก่อน GC ลบ และ `rows_in_parts` ของ `active = 1` คงที่ที่ `12` เสมอ
+**ผลที่ยืนยันแล้วบน ClickHouse `26.8.49.6` (ก่อนเปิด merge):**
 
-### ขั้นที่ 5 (ท้าทายสำหรับคู่ที่เสร็จเร็ว): ทดสอบ `async_insert = 1`
-```bash
-ch_lab --query "CREATE TABLE async_writes (event_id UInt64) ENGINE = MergeTree ORDER BY event_id"
-ch_lab --query "SYSTEM STOP MERGES async_writes"
+| `table` | `part_type` | `active_parts` | `total_rows` | `disk_size` | ข้อสังเกตสำหรับผู้สอน |
+|---|---|---:|---:|---:|---|
+| `events_tiny` | `Compact` | `5` | `5` | `9.83 KiB` | 5 แถวแต่แตกเป็น 5 parts (~2 KiB/แถว เพราะ metadata ซ้ำซ้อน 5 ชุด) |
+| `events_v1` | `Wide` | `1` | `1,000,000` | `18.31 MiB` | 1 ล้านแถวเป็น part เดียว (~19 bytes/แถวหลังบีบอัด) และข้ามเกณฑ์เป็น `Wide` |
 
-for ((i = 0; i < 12; i++)); do
-  ch_lab --query "INSERT INTO async_writes SETTINGS async_insert = 1, wait_for_async_insert = 1 VALUES ($i)"
-done
+### ขั้นที่ 4: เปิด Merge กลับ และรัน `EXPLAIN indexes = 1`
+```sql
+-- เปิด merge กลับ (ในงานจริงปล่อยให้ background merge รวมเอง ไม่ต้องสั่ง OPTIMIZE TABLE)
+SYSTEM START MERGES shopflow.events_tiny;
 
-ch_lab --query "SELECT count() AS active_parts, sum(rows) AS total_rows FROM system.parts WHERE database = currentDatabase() AND table = 'async_writes' AND active"
-ch_lab --query "SYSTEM START MERGES async_writes"
+-- ดูการใช้ Sparse Primary Index (ปิด Query Condition Cache เพื่อดูผลดิบ)
+EXPLAIN indexes = 1
+SELECT count()
+FROM shopflow.events_v1
+WHERE event_time >= now() - INTERVAL 10 DAY AND event_time < now() - INTERVAL 9 DAY
+SETTINGS use_query_condition_cache = 0;
 ```
-*จุดชวนคิด:* เมื่อเปิด `wait_for_async_insert = 1` แล้วรันเรียงทีละคำสั่งใน loop เดียว แต่ละคำสั่งจะรอ flush เสร็จก่อนเริ่มรอบถัดไป — `async_insert` จึงเกิดประโยชน์สูงสุดเมื่อมี **concurrent clients** หลายตัวส่งข้อมูลพร้อมกันในช่วงเวลาเดียวกัน (จะเจาะลึกใน M03)
+
+**ผลที่ยืนยันแล้วบน ClickHouse `26.8.49.6`:**
+- ในส่วน `Indexes:` → `PrimaryKey` จะแสดง:
+  - `Search Algorithm: binary search` (เพราะ `event_time` คือคอลัมน์แรกของ `ORDER BY`)
+  - `Granules: 5/123` (ตาราง 1 ล้านแถวมีทั้งหมด `123` granules — ≈ 1,000,000 / 8,192 — แต่ query กรอง 1 วันอ่านเพียง **`5` granules** ตัดทิ้งกว่า 95%)
+- หลังจาก `SYSTEM START MERGES shopflow.events_tiny;` ไม่กี่วินาที ให้ลองรัน `labs/01-anatomy/checkpoint.sql` เพื่อตรวจว่า `events_tiny` ถูกรวมเหลือ `active_parts = 1` ขณะที่ `total_rows` ยังเป็น `5` เท่าเดิม (และ `events_v1` มี `1,000,000` แถว)
 
 **Troubleshooting ระหว่างทำ Lab 1:**
-- *`system.merges` ว่างเปล่า:* ข้อมูล 12 แถว merge เสร็จในระดับมิลลิวินาที ให้ดู `active = 0` / `max(level)` ใน `system.parts` หรือเช็กประวัติใน `system.part_log` แทน
+- *ขึ้น error `Table shopflow.gen_events does not exist`:* ลืมรัน `make setup` ก่อนเริ่มแล็บ ให้รัน `make setup` จากรากโปรเจกต์
+- *`system.merges` ว่างเปล่าหลัง `SYSTEM START MERGES`:* ข้อมูล 5 แถว merge เสร็จในระดับมิลลิวินาที ให้เช็ก `active_parts` / `max(level)` ใน `system.parts` หรือดูประวัติใน `system.part_log` แทน
 - *ลืม `SYSTEM START MERGES`:* ตารางจะไม่ merge จนกว่าจะ start กลับ ย้ำให้ผู้เรียนรันคำสั่ง start ทุกครั้ง
 
 แหล่งอ้างอิง: [SYSTEM STOP/START MERGES](https://clickhouse.com/docs/reference/statements/system#system-stop-merges), [system.parts](https://clickhouse.com/docs/reference/system-tables/parts), [system.merges](https://clickhouse.com/docs/reference/system-tables/merges)
@@ -332,20 +331,21 @@ ch_lab --query "SYSTEM START MERGES async_writes"
 ### 6.1 Debrief: จาก Part เยอะไปสู่วิธีแก้ใน Production
 เมื่อเจอโจทย์ *"แอปส่ง 1 event ต่อ 1 HTTP request"*:
 1. **Batch ฝั่ง Client / Ingestion Pipeline:** สะสมใน memory หรือ queue (เช่น Kafka / Vector) แล้ว `INSERT` เป็นชุด (คำแนะนำทางการ: อย่างน้อย 1,000 แถว, เหมาะสมที่สุด 10,000–100,000 แถวต่อชุด, ราว ~1 sync insert/วินาที)
-2. **เปิด `async_insert = 1` ฝั่ง ClickHouse:** ให้ server ช่วย buffer คำขอจากหลาย connection แล้ว flush เป็น part เดียว (ใช้คู่ `wait_for_async_insert = 1` เพื่อความปลอดภัยและ backpressure)
+2. **เปิด `async_insert = 1` ฝั่ง ClickHouse:** ให้ server ช่วย buffer คำขอจากหลาย connection แล้ว flush เป็น part เดียว (ใช้คู่ `wait_for_async_insert = 1` เพื่อความปลอดภัยและ backpressure — จะทดลองจริงใน Lab 3)
 
 ### 6.2 ความเข้าใจผิดที่พบบ่อย & Q&A
 - **เข้าใจผิด:** *"ClickHouse ทำ Merge-on-read เหมือนบางระบบ จึง insert ช้าเวลา merge"* → `INSERT` เขียน part ใหม่ทันทีไม่รอ merge และ `SELECT` อ่านจาก active parts ทันที
 - **เข้าใจผิด:** *"ใส่ทุกคอลัมน์ไว้ใน `ORDER BY` จะได้ค้นหาเร็วทุกคอลัมน์"* → index ใหญ่ขึ้น, เรียงตอน insert/merge นานขึ้น และคอลัมน์ท้าย ๆ แทบไม่ช่วยตัด granule (ต่อยอดใน M02)
-- **Q: ทำไม `total_bytes` ของ `small_writes` (12 parts) ถึงใหญ่กว่า `batch_writes` (1 part)?** → เพราะแต่ละ part มีไฟล์ metadata (`columns.txt`, `checksums.txt`, `count.txt`, `primary.idx`, `.mrk`) ซ้ำซ้อน 12 ชุด
+- **Q: ทำไม `events_tiny` แค่ 5 แถวถึงกินพื้นที่ตั้ง `9.83 KiB` (~2 KiB/แถว) ในขณะที่ `events_v1` 1 ล้านแถวกินแค่ `18.31 MiB` (~19 bytes/แถว)?** → เพราะ `events_tiny` แตกเป็น 5 parts แยกกัน แต่ละ part ต้องเก็บไฟล์ metadata (`columns.txt`, `checksums.txt`, `count.txt`, `primary.idx`, `.mrk3`) ซ้ำซ้อน 5 ชุด และแทบไม่ได้ประโยชน์จากการบีบอัดข้อมูลจำนวนมาก
 
 ### 6.3 Checkpoint · หลักฐานที่ให้แต่ละคู่ส่ง
-1. แคปผล `active_parts`, `total_rows`, `total_bytes` ของ `small_writes` เทียบกับ `batch_writes` ก่อนเปิด merge พร้อมอธิบายสาเหตุที่ต่างกัน
-2. ชี้บรรทัด `Search Algorithm` และ `Granules` ใน `EXPLAIN indexes = 1` แล้วอธิบายความต่างระหว่างการกรอง `tenant_id` vs `event_time` vs `payload`
+รัน `labs/01-anatomy/checkpoint.sql` พร้อมตอบ 3 ข้อ:
+1. แคปผล `active_parts`, `part_type`, `total_rows`, `disk_size` ของ `shopflow.events_tiny` (`5` Compact parts, `9.83 KiB`) เทียบกับ `shopflow.events_v1` (`1` Wide part, `18.31 MiB`) ก่อนเปิด merge พร้อมอธิบายสาเหตุที่ต่างกัน
+2. ชี้บรรทัด `Search Algorithm: binary search` และ `Granules: 5/123` ในผล `EXPLAIN indexes = 1` บน `events_v1` และอธิบายว่าทำไมจึงต้องใส่ `SETTINGS use_query_condition_cache = 0`
 3. ตอบให้ได้ว่า ClickHouse รวม part ข้าม partition ได้หรือไม่ (ไม่ได้) และเสนอวิธีลดปัญหา `Too many parts` อย่างน้อย 1 วิธี
 
 **คำถามส่งต่อ M02:**  
-> *"ตอนนี้เรารู้แล้วว่า `ORDER BY` กำหนดการจัดเรียงใน part และ Sparse Index — ถ้าตารางจริงของเรามีทั้ง query ที่กรองตาม `event_time` และ query ที่กรองตาม `tenant_id` เราควรวางลำดับคอลัมน์ใน `ORDER BY` อย่างไร?"*
+> *"ตอนนี้ `events_v1` เรียงด้วย `ORDER BY event_time` อย่างเดียว — ถ้า Dashboard จริงของ ShopFlow ถามหา `WHERE event_type = 'purchase' AND event_time ...` บ่อยที่สุด เราควรออกแบบ `ORDER BY`, ชนิดข้อมูล และ `CODEC` ใหม่ยังไงให้ทั้งเล็กลงและอ่าน granule น้อยลง?"*
 
 ---
 
@@ -358,3 +358,5 @@ ch_lab --query "SYSTEM START MERGES async_writes"
 - [EXPLAIN statement](https://clickhouse.com/docs/reference/statements/explain) · [SYSTEM STOP / START MERGES](https://clickhouse.com/docs/reference/statements/system#system-stop-merges)
 - [System tables: parts](https://clickhouse.com/docs/reference/system-tables/parts) · [merges](https://clickhouse.com/docs/reference/system-tables/merges) · [part_log](https://clickhouse.com/docs/reference/system-tables/part_log)
 - [Bulk inserts](https://clickhouse.com/docs/concepts/features/operations/insert/bulkinserts) · [Asynchronous inserts](https://clickhouse.com/docs/concepts/features/operations/insert/asyncinserts)
+
+ถัดไป: [M02 · Data Modeling for Analytics](M02-data-modeling.md)

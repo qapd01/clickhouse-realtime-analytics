@@ -48,8 +48,14 @@
 
 ## ทดสอบบนเครื่องจริง
 
-- Docker: **ทดสอบไม่ได้** — `permission denied` ที่ `/var/run/docker.sock` (user ยังไม่อยู่ใน group `docker`)
-- ผลคือ compose files และ lab SQL ทุกตัว **ยังไม่เคยรันจริง** ต้องรันก่อนวันสอน
+- ทดสอบแล้ววันที่ 29 พ.ย. 2026 บน Docker `29.9.2` + ClickHouse `26.8.49.6` LTS
+- ผ่านครบทั้ง `compose/single-node.yml` (Lab 0, 1, 2, 3, 5, 6, 7) และ `compose/cluster-2x2.yml` (Lab 4 + Incident Case 4 replica lag)
+- บั๊กที่พบและแก้แล้ว:
+  1. `compose/single-node.yml`: ลบ mount `../data:ro` ใต้ `/var/lib/clickhouse` ที่ทำให้ entrypoint `chown` ล้มเหลว
+  2. `labs/03-ingestion/solution.sql`: ครอบ `UNION ALL` ด้วย subquery ก่อน `ORDER BY mode, status`
+  3. `labs/05-mv-pipeline/solution.sql`: ใช้ `SimpleAggregateFunction(sum, Decimal(38, 2))` ตาม return type ของ `sum(Decimal)`
+  4. `compose/cluster-2x2.yml` & `compose/config/cluster-2x2.xml`: ตั้ง `CLICKHOUSE_USER=default` + `CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1` และเพิ่ม `<secret>` ใน `<cluster_2x2>` (26.8 default-user ล็อกไว้เฉพาะ `127.0.0.1`)
+  5. `labs/04-cluster/solution.sql`: เพิ่ม `SETTINGS insert_distributed_sync = 1` ใน `INSERT INTO events_dist`
 
 ## วิธีอัปเดตไฟล์นี้
 
