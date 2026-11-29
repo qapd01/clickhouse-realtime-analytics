@@ -1,6 +1,7 @@
 <clickhouse>
   <remote_servers>
     <cluster_2x2>
+      <secret>cluster_2x2_secret</secret>
       <shard>
         <internal_replication>true</internal_replication>
         <replica>

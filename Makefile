@@ -1,4 +1,4 @@
-.PHONY: up-1 up-streaming down-1 up-cluster down-cluster lab1 lab2 lab3 lab4 lab5 lab6 lab7 seed-incidents seed-incidents-cluster
+.PHONY: up-1 up-streaming down-1 up-cluster down-cluster setup lab1 lab2 lab3 lab4 lab5 lab6 lab7 seed-incidents seed-incidents-cluster
 
 up-1:
 	docker compose -f compose/single-node.yml up -d
@@ -14,6 +14,9 @@ up-cluster:
 
 down-cluster:
 	docker compose -f compose/cluster-2x2.yml down -v
+
+setup:
+	docker exec -i ch-single clickhouse-client --multiquery < sql/00_setup.sql
 
 lab1:
 	docker exec -i ch-single clickhouse-client --multiquery < labs/01-anatomy/solution.sql

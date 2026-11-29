@@ -1,10 +1,10 @@
 # M12 — Operating & Maintaining
 
-**Session:** Day 2 · 13:50–14:30 (40 นาที) + Lab 6 incident drill (40 นาที)
-**รูปแบบ:** talk + incident drill
+**Session:** Day 2 · 13:30–14:05 (35 นาที) + Lab 6 Incident drill 14:05–14:50 (45 นาที) + Production readiness 15:05–15:30 (25 นาที) + Quiz 10 ข้อ/Q&A/Capstone 15:30–16:00 (30 นาที)
+**รูปแบบ:** talk + incident drill + quiz
 
 ## Objective (วัดผลได้)
-วินิจฉัย 3 อาการจาก system table ได้: too many parts, replication lag, memory limit
+วินิจฉัย 4 อาการจาก system table ได้: too many parts, replica lag, memory limit, stuck mutation
 
 ## Prerequisite
 M1, M8, M10

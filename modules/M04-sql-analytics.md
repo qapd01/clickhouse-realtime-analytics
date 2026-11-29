@@ -1,7 +1,7 @@
 # M4 — SQL for Analytics
 
-**Session:** Day 1 · 14:15–14:35 (20 นาที)
-**รูปแบบ:** talk + live query
+**Session:** Day 1 · 14:45–15:20 (รวมกับ M05: talk 20 นาที + exercise 15 นาที)
+**รูปแบบ:** talk + live query + in-class exercise
 
 ## Objective (วัดผลได้)
 เขียน aggregate/window ตอบโจทย์ธุรกิจได้ และอ่าน `EXPLAIN` หา `read_rows`/granules ได้

@@ -14,7 +14,7 @@ M1 (ต้องเข้าใจ granule และ sparse index ก่อน)
 1. **เลือกชนิดข้อมูลให้ถูก**
    - ตัวเลขเล็กใช้ `UInt8/16/32` ไม่ใช่ `Int64` ทั้งหมด
    - `LowCardinality(String)` สำหรับคอลัมน์ cardinality ต่ำ (< ~10k ค่า)
-   - เลี่ยง `Nullable` — มีต้นทุน (null map แยกไฟล์) และห้ามใช้ใน ORDER BY (ยกเว้นตั้งค่าพิเศษที่ไม่แนะนำ)
+   - เลี่ยง `Nullable` — มีต้นทุน (null map แยกไฟล์) และใช้ใน `ORDER BY` ไม่ได้โดย default (ต้องเปิด `allow_nullable_key = 1` ซึ่งไม่แนะนำ)
    - เก็บ timestamp เป็น `DateTime`/`DateTime64` ไม่ใช่ String
    - **`JSON` data type รุ่นใหม่ (Production-ready ตั้งแต่ `25.3+`):** parse ตอน `INSERT` และแยกเก็บ subcolumn แบบ columnar แท้ รองรับ type hints และ query ด้วย dot-notation เร็วกว่าเก็บ JSON ใน `String`
 2. **ORDER BY vs PRIMARY KEY (Sparse Primary Index)**
@@ -51,7 +51,7 @@ Checkpoint: อธิบายว่าทำไมแบบที่ชนะ�
 ## Misconceptions
 - ORDER BY ยิ่งใส่หลายคอลัมน์ยิ่งดี — จริงแค่เมื่อตรง query
 - partition ยิ่งละเอียดยิ่งเร็ว — ตรงข้ามถ้า part เกิน limit
-- Nullable "ปลอดภัยกว่า" — ต้นทุนจริงและใช้ใน key ไม่ได้
+- Nullable "ปลอดภัยกว่า" — ต้นทุนจริงและใช้ใน `ORDER BY` ไม่ได้โดย default (ต้องเปิด `allow_nullable_key = 1`)
 
 ## สื่อที่ต้องเตรียม
 - ตาราง A/B พร้อมข้อมูลโหลดไว้ล่วงหน้า (ประหยัดเวลา lab)

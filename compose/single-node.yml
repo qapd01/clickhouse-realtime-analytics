@@ -16,7 +16,6 @@ services:
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
     volumes:
       - ch_single_data:/var/lib/clickhouse
-      - ../data:/var/lib/clickhouse/user_files/course_data:ro
       - ./config/prometheus.xml:/etc/clickhouse-server/config.d/prometheus.xml:ro
     healthcheck:
       test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]

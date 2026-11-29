@@ -1,40 +1,37 @@
--- Lab 01: Single-node anatomy & part explosion (Solution)
-CREATE DATABASE IF NOT EXISTS lab01;
+-- Lab 01: MergeTree, Parts & Part Explosion (Solution · ShopFlow)
+-- เป้าหมาย: เห็นว่า 1 INSERT = 1 part, เปรียบเทียบ insert เล็ก vs batch และอ่าน EXPLAIN indexes = 1
 
-DROP TABLE IF EXISTS lab01.events_single_row;
-DROP TABLE IF EXISTS lab01.events_batch;
+DROP TABLE IF EXISTS shopflow.events_tiny;
+DROP TABLE IF EXISTS shopflow.events_v1;
 
-CREATE TABLE lab01.events_single_row
+CREATE TABLE shopflow.events_v1
 (
     event_time DateTime,
-    user_id    UInt64,
-    event_type LowCardinality(String),
-    payload    String
+    user_id    UInt32,
+    product_id UInt32,
+    event_type String,
+    device     String,
+    country    String,
+    amount     Decimal(10, 2)
 )
 ENGINE = MergeTree
-PARTITION BY toYYYYMM(event_time)
-ORDER BY (event_type, user_id, event_time);
+ORDER BY event_time;
 
-CREATE TABLE lab01.events_batch AS lab01.events_single_row;
+CREATE TABLE shopflow.events_tiny AS shopflow.events_v1;
 
--- 1) Simulate tiny inserts (stop merges temporarily to observe 1 INSERT = 1 Part)
-SYSTEM STOP MERGES lab01.events_single_row;
-INSERT INTO lab01.events_single_row VALUES (now(), 1, 'click', 'p1');
-INSERT INTO lab01.events_single_row VALUES (now(), 2, 'view',  'p2');
-INSERT INTO lab01.events_single_row VALUES (now(), 3, 'click', 'p3');
-INSERT INTO lab01.events_single_row VALUES (now(), 4, 'purchase', 'p4');
-INSERT INTO lab01.events_single_row VALUES (now(), 5, 'signup', 'p5');
+-- 1) หยุด merge ชั่วคราว แล้วลอง insert ทีละแถว 5 รอบ -> จะเกิด 5 parts
+SYSTEM STOP MERGES shopflow.events_tiny;
+INSERT INTO shopflow.events_tiny SETTINGS async_insert = 0 SELECT * FROM shopflow.gen_events LIMIT 1;
+INSERT INTO shopflow.events_tiny SETTINGS async_insert = 0 SELECT * FROM shopflow.gen_events LIMIT 1;
+INSERT INTO shopflow.events_tiny SETTINGS async_insert = 0 SELECT * FROM shopflow.gen_events LIMIT 1;
+INSERT INTO shopflow.events_tiny SETTINGS async_insert = 0 SELECT * FROM shopflow.gen_events LIMIT 1;
+INSERT INTO shopflow.events_tiny SETTINGS async_insert = 0 SELECT * FROM shopflow.gen_events LIMIT 1;
 
--- 2) Batch insert 1M rows in a single INSERT
-INSERT INTO lab01.events_batch
-SELECT
-    now() - (number % 86400) AS event_time,
-    number % 100000 AS user_id,
-    arrayElement(['click', 'view', 'purchase', 'signup'], (number % 4) + 1) AS event_type,
-    concat('payload_', toString(number)) AS payload
-FROM numbers(1000000);
+-- 2) Insert ก้อนใหญ่ 1 ครั้ง (1,000,000 แถว) เข้า events_v1 -> เกิด part น้อยมาก
+INSERT INTO shopflow.events_v1
+SELECT * FROM shopflow.gen_events LIMIT 1000000;
 
--- 3) Compare active part counts and part_type (Compact vs Wide)
+-- 3) เทียบจำนวน part และขนาดบนดิสก์
 SELECT
     table,
     part_type,
@@ -42,9 +39,16 @@ SELECT
     sum(rows) AS total_rows,
     formatReadableSize(sum(bytes_on_disk)) AS disk_size
 FROM system.parts
-WHERE database = 'lab01' AND active
+WHERE database = 'shopflow' AND table IN ('events_tiny', 'events_v1') AND active
 GROUP BY table, part_type
 ORDER BY table;
 
--- 4) Resume merges on single-row table
-SYSTEM START MERGES lab01.events_single_row;
+-- 4) เปิด merge กลับ (ในงานจริงปล่อยให้ background merge รวมเอง ไม่ต้องสั่ง OPTIMIZE TABLE)
+SYSTEM START MERGES shopflow.events_tiny;
+
+-- 5) ดูการใช้ Sparse Primary Index (ปิด cache เพื่อดูผลดิบ)
+EXPLAIN indexes = 1
+SELECT count()
+FROM shopflow.events_v1
+WHERE event_time >= now() - INTERVAL 10 DAY AND event_time < now() - INTERVAL 9 DAY
+SETTINGS use_query_condition_cache = 0;

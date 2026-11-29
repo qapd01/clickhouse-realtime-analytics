@@ -1,7 +1,7 @@
 # M3 — Ingestion: Batch & Streaming
 
-**Session:** Day 1 · 13:40–14:15 (35 นาที) + Lab 3 (35 นาที, homework/demo ถ้าเวลาไม่พอ)
-**รูปแบบ:** talk + demo + lab
+**Session:** Day 1 · 13:40–14:05 (talk 25 นาที — Kafka แค่ 5 นาที) + 14:05–14:30 Lab 3 แบบสั้น (25 นาที)
+**รูปแบบ:** talk + in-class lab สั้น
 
 ## Objective (วัดผลได้)
 import ได้หลาย format และอธิบายได้ว่า at-least-once ทำให้ duplicate เกิดตรงไหน พร้อมเลือกกลไก dedupe
@@ -37,10 +37,11 @@ M2 (เลือก engine/key ต้องเข้าใจ modeling ก่อ
    - โหลดย้อนหลังด้วย `INSERT SELECT` จาก raw table
    - ต้อง idempotent — รันซ้ำต้องไม่ทำให้ข้อมูลซ้ำ
 
-## Lab 3 (35 นาที)
-1. batch: โหลด CSV + Parquet เข้าตาราง
-2. streaming: Redpanda (เบากว่า Kafka) → Kafka engine table → MV → MergeTree
-3. ทำให้เกิด duplicate (stop/start consumer) แล้วพิสูจน์ว่า `ReplacingMergeTree` แก้ได้
+## Lab 3 (25 นาที — in-class แบบสั้น)
+1. batch: โหลดไฟล์ตัวอย่างเข้าตาราง
+2. ทดลอง `async_insert = 1` เทียบกับ sync insert
+3. ส่งซ้ำเพื่อดู dedupe behavior บน ClickHouse `26.8` (ทดสอบพฤติกรรม `non_replicated_deduplication_window` / `ReplacingMergeTree` ให้เห็นจริง)
+*(ส่วน streaming Kafka/Redpanda ให้รวบไปทำใน Lab 5 บน Day 2 หรือดูเป็น demo สั้น)*
 
 Checkpoint: "duplicate เกิดที่ขั้นไหน และแก้ที่ไหน"
 

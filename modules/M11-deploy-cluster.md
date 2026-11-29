@@ -1,6 +1,6 @@
 # M11 — Deploying a ClickHouse Cluster
 
-**Session:** Day 2 · 10:55–11:45 (50 นาที — Lab 4 ทำหน้าที่เป็น deploy lab หลังพักและหลังเรียน M10 Config)
+**Session:** Day 2 · 10:20–11:15 (55 นาที — Lab 4: ใช้ compose สำเร็จรูป, ผู้เรียนทำ `ON CLUSTER` + ตั้ง setting 3 ระดับของ M10 + kill replica)
 **รูปแบบ:** lab-driven + checklist
 
 ## Objective (วัดผลได้)
@@ -36,12 +36,12 @@ M8 (topology), M10 (config precedence และ `config.d/` — เรียน�
    - firewall ปิด port `9000`/`9009` (inter-server replication HTTP) หรือ `9010` (HTTPS) / `9234` (Keeper Raft)
    - disk เต็มจาก `system.query_log` ที่ไม่ตั้ง TTL
 
-## Lab 4 (50 นาที) — deploy checklist
-1. ตรวจไฟล์ config ใน `compose/config/` (`cluster-2x2.xml`, `keeper-1..3.xml`)
+## Lab 4 (55 นาที) — deploy checklist
+1. ตรวจไฟล์ config สำเร็จรูปใน `compose/config/` (`cluster-2x2.xml`, `keeper-1..3.xml`)
 2. `make up-cluster` → ตรวจ `system.clusters`, `system.replicas`, `system.zookeeper`
 3. `ON CLUSTER` สร้างตาราง + Distributed (`make lab4`)
-4. insert → query ข้าม shard
-5. kill replica → ตรวจ catch-up
+4. **วัดผล M10:** ทดลองตั้ง setting 3 ระดับ (`config/profile`, `SET` ระดับ session, `SETTINGS` ระดับ query) แล้วตรวจผลใน `system.settings`
+5. insert → query ข้าม shard → kill replica → ตรวจ catch-up
 
 Checkpoint: `system.replicas` แสดง `is_readonly = 0` และ queue drain จนเป็น 0
 

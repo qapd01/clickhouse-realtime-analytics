@@ -1,6 +1,6 @@
 # M8 — Sharding & Replication
 
-**Session:** Day 2 · 09:15–10:00 (45 นาที) + Lab 4 (50 นาที)
+**Session:** Day 2 · 09:10–09:50 (40 นาที) + Lab 4 10:20–11:15 (55 นาที, ร่วมกับ M10/M11)
 **รูปแบบ:** talk + diagram + lab
 
 ## Objective (วัดผลได้)

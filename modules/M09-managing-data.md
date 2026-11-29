@@ -1,10 +1,10 @@
 # M9 — Managing Data: TTL, Backup, Schema Evolution
 
-**Session:** Day 2 · 11:45–12:20 (35 นาที) + Lab 7 (homework)
-**รูปแบบ:** talk + demo config
+**Session:** Day 2 · 11:15–11:45 (30 นาที) + Lab 7 (take-home)
+**รูปแบบ:** talk + demo (tiered storage เป็น demo)
 
 ## Objective (วัดผลได้)
-ตั้ง TTL / tiered storage ได้ และอธิบายผลต่อ part lifecycle ได้
+ตั้ง TTL และอธิบายผลต่อ part lifecycle ได้ (tiered storage เป็น demo, backup เชิงลึกเป็น reading)
 
 ## Prerequisite
 M1 (part lifecycle), M2 (partition)

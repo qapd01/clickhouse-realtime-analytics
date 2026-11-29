@@ -1,12 +1,11 @@
--- Lab 02: Schema A/B Benchmark (Starter)
-CREATE DATABASE IF NOT EXISTS lab02;
+-- Lab 02: Data Modeling A/B Benchmark (ShopFlow)
+-- เป้าหมาย: เทียบ events_v1 (naive) กับ events_v2 (tuned: LowCardinality + CODEC + ORDER BY)
 
--- Table A (Naive): ORDER BY (event_time), String instead of LowCardinality
--- TODO: Create lab02.events_naive
-
--- Table B (Tuned): ORDER BY (event_type, user_id, event_time), LowCardinality, ZSTD(3)
--- TODO: Create lab02.events_tuned
-
--- TODO: Load 2M rows into both tables and compare:
--- SELECT count(), uniq(user_id) FROM lab02.events_... WHERE event_type = 'purchase' AND event_time >= now() - INTERVAL 6 HOUR;
--- Check system.query_log (read_rows, query_duration_ms, memory_usage)
+-- TODO 1: สร้าง shopflow.events_v2
+--   - ใช้ LowCardinality(String) กับ event_type, device, country
+--   - ใช้ CODEC(DoubleDelta, ZSTD(3)) กับ event_time
+--   - PARTITION BY toYYYYMM(event_time)
+--   - ORDER BY (event_type, toDate(event_time), user_id)
+-- TODO 2: โหลดข้อมูล 2,000,000 แถวจาก shopflow.gen_events เข้าทั้ง events_v1 และ events_v2
+-- TODO 3: รัน Q1 (กรอง purchase + 1 วัน) และ Q2 (กรอง user_id = 12345) โดยปิด use_query_condition_cache = 0
+-- TODO 4: เทียบขนาดดิสก์ใน system.parts และจำนวนแถวที่อ่านใน system.query_log

@@ -1,7 +1,7 @@
 # M10 — Configuring ClickHouse
 
-**Session:** Day 2 · 10:00–10:40 (40 นาที — สอนก่อน Lab 4 Deploy เพื่อแก้ dependency `M8 + M10 → M11`)
-**รูปแบบ:** talk + live edit
+**Session:** Day 2 · 09:50–10:05 (15 นาที — Config layers + precedence; ส่วนลงมือตั้ง setting 3 ระดับวัดผลใน Lab 4)
+**รูปแบบ:** talk (RBAC/TLS เป็น reading)
 
 ## Objective (วัดผลได้)
 แก้ setting ที่ระดับ query / user / profile และอธิบายลำดับ precedence ได้ พร้อมเข้าใจโครงสร้าง `config.d/` ก่อนลงมือ deploy cluster

@@ -1,7 +1,7 @@
 # M6 — Mutations: Update & Delete อย่างปลอดภัย
 
-**Session:** Day 1 · 15:10–15:45 (35 นาที)
-**รูปแบบ:** talk + live demo
+**Session:** Day 1 · 15:20–15:35 (15 นาที — live demo อย่างเดียว)
+**รูปแบบ:** live demo + debrief
 
 ## Objective (วัดผลได้)
 แยกความต่างระหว่าง Heavy Mutation (`ALTER TABLE ... UPDATE/DELETE`) กับ Lightweight `UPDATE`/`DELETE` (Patch Parts / `_row_exists`) และเลือกทางเลือกที่เหมาะกับอัตราการอัปเดตจริงได้

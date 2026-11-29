@@ -1,10 +1,10 @@
 # M5 — Joins & Enrichment
 
-**Session:** Day 1 · 14:35–14:55 (20 นาที)
-**รูปแบบ:** talk + demo gotcha
+**Session:** Day 1 · 14:45–15:20 (รวมกับ M04: talk 20 นาที + exercise 15 นาที)
+**รูปแบบ:** talk + demo gotcha + in-class exercise
 
 ## Objective (วัดผลได้)
-เลือก join vs dictionary vs denormalize ตามขนาด dimension และชี้ memory risk ได้
+เลือก join vs denormalize ตามขนาด dimension และชี้ memory risk ได้ (dictionary พูดเป็นข้อสังเกต 3 นาที)
 
 ## Prerequisite
 M1, M2, M4
@@ -12,8 +12,8 @@ M1, M2, M4
 ## เนื้อหา
 
 1. **กลไก JOIN & Disk Spilling**
-   - ส่วนใหญ่เป็น hash join — ตารางฝั่งขวาถูกโหลดเข้า memory (ไม่มี index nested loop แบบ RDBMS)
-   - ฝั่งขวาใหญ่เกิน RAM → เปลี่ยน `join_algorithm` เป็น **`grace_hash`** หรือ **`partial_merge`** เพื่อ spill ลงดิสก์ลดโอกาส OOM
+   - ค่า default เป็น **hash join** — ตารางฝั่งขวาถูกโหลดเข้า memory (ไม่มี index nested loop แบบ RDBMS)
+   - มี algorithm อื่นที่ spill ลงดิสก์เมื่อฝั่งขวาใหญ่เกิน RAM: เปลี่ยน `join_algorithm` เป็น **`grace_hash`** หรือ **`partial_merge`** เพื่อลดโอกาส OOM (เช็คพฤติกรรมบนรุ่น `26.8` ก่อนสอน)
    - *Optional / Reference:* `ASOF JOIN` (จับคู่ค่าใกล้เคียงบน time-series เช่น `t.time >= q.time`; มีข้อจำกัดไม่รองรับบาง spilling algorithm)
 2. **`join_use_nulls` — gotcha ที่เจอบ่อยสุด**
    - default = `0` → ค่าที่ไม่ match ได้ `0` หรือ `''` ไม่ใช่ `NULL` ทำให้ `LEFT JOIN` ให้ผลผิดแบบเงียบ ๆ

@@ -1,9 +1,9 @@
-# Real-Time Analytics with ClickHouse — Course Outline v2
+# Real-Time Analytics with ClickHouse — Course Outline v3
 
 **หลักสูตร:** Real-Time Analytics with ClickHouse — From Zero to Production
-**รูปแบบ:** 2 วัน hands-on workshop · ~30 คน · contact 420 นาที/วัน + buffer 30 นาที
-**ที่มา:** โครงหลักสูตร ODT + technical spine (Nova) + learning design (Athena)
-**สถานะ:** v2 รวมครบ · มี 3 ข้อที่ต้องตัดสินใจ (ข้อ 13)
+**รูปแบบ:** 2 วัน hands-on workshop · ~30 คน · **เวลาสอนจริง 345 นาที/วัน** (หลังหักพัก 30 + กลางวัน 45) + **buffer 30 นาที (16:00–16:30)**
+**ที่มา:** โครงหลักสูตร ODT + technical spine (Nova) + learning design (Athena) + v3 pacing refinement
+**สถานะ:** v3 ล็อกโครงสร้างและเวลาพร้อมใช้งานจริง (รุ่นอ้างอิง ClickHouse `26.8` LTS)
 
 ---
 
@@ -27,14 +27,14 @@
 | M2 | Data modeling | เลือก ORDER BY + PARTITION BY ให้ 3 query pattern พร้อมเหตุผลด้าน cardinality/granule | schema + เหตุผล |
 | M3 | Ingestion | import หลาย format ได้ และอธิบายว่า at-least-once ทำให้ duplicate ตรงไหน + เลือกกลไก dedupe | pipeline + checkpoint |
 | M4 | SQL analytics | เขียน aggregate/window ตอบโจทย์ธุรกิจ และอ่าน EXPLAIN หา read_rows/granules ได้ | 3 query + EXPLAIN |
-| M5 | Joins | เลือก join vs dictionary vs denormalize ตามขนาด dimension และชี้ memory risk | เปรียบ 2 วิธี |
-| M6 | Mutations | อธิบายต้นทุน ALTER UPDATE/DELETE (part rewrite) และเลือกทางเลือกที่เหมาะกว่า | ข้อสอบสถานการณ์ |
+| M5 | Joins | เลือก join vs denormalize ตามขนาด dimension และชี้ memory risk (dictionary เป็นข้อสังเกต 3 นาที) | เปรียบ 2 วิธี |
+| M6 | Mutations | แยกต้นทุน heavy mutation (`ALTER UPDATE/DELETE`) กับ lightweight `UPDATE`/`DELETE` และเลือกทางเลือกที่เหมาะ | ข้อสอบสถานการณ์ |
 | M7 | Views / MV | ออกแบบ MV สำหรับ incremental aggregation และอธิบายว่าอ่านต้องใช้ `-Merge` เพราะอะไร | MV ผลตรง |
 | M8 | Sharding & replication | อธิบายการกระจาย query บน Distributed table และออกแบบ topology 2 shard × 2 replica | diagram |
-| M9 | Data management | ตั้ง TTL / tiered storage และอธิบายผลต่อ part lifecycle | config ทำงาน |
-| M10 | Config | แก้ setting ระดับ query / user / profile และอธิบายลำดับ precedence | 3 setting ถูกระดับ |
+| M9 | Data management | ตั้ง TTL และอธิบายผลต่อ part lifecycle (tiered storage เป็น demo) | TTL ทำงาน |
+| M10 | Config | แก้ setting ระดับ query / user / profile และอธิบายลำดับ precedence | ตั้ง 3 ระดับใน Lab 4 |
 | M11 | Deploy cluster | deploy 2×2 + Keeper และยืนยัน replication ทำงาน | query ยืนยัน |
-| M12 | Operate & maintain | วินิจฉัย 3 อาการจาก system table (too many parts, replication lag, memory limit) | incident drill |
+| M12 | Operate & maintain | วินิจฉัย 4 อาการจาก system table (too many parts, replica lag, memory limit, stuck mutation) | incident drill |
 
 **Prerequisite chain:** M1 มาก่อนทุกอย่าง → M6, M9, M12 อ้างอิงเรื่อง part ทั้งหมด · M1+M2 → M4 → M5 · M2 → M3 (เลือก engine/dedupe ต้องเข้าใจ key ก่อน) · M2+M4 → M7 · M8+M10 → M11 → M12
 
@@ -50,58 +50,62 @@
 
 ---
 
-## 4. Day 1 — Foundations, Ingestion & Analytics (420 นาที)
+## 4. Day 1 — Foundations, Ingestion & Analytics (345 นาทีสอนจริง + buffer 16:00–16:30)
 
-| เวลา | นาที | Module | รูปแบบ | ผลลัพธ์ |
-|---|---|---|---|---|
-| 09:00–09:20 | 20 | Opening: เป้าหมาย, baseline quiz 5 ข้อ, env check + **L0 first contact** (query สำเร็จรูป, ดู `system.parts`) | talk + lab | ทุกคนต่อได้ |
-| 09:20–09:45 | 25 | Real-time analytics use cases + เมื่อไหร่ **ไม่ควร** ใช้ (OLTP, row update ถี่, transaction) | talk | เลือกใช้ถูก |
-| 09:45–10:35 | 50 | Architecture: columnar layout, MergeTree anatomy, part / partition / granule, sparse primary index, background merge | talk + diagram | อ่าน system.parts ได้ |
-| 10:35–10:50 | 15 | พัก | | |
-| 10:50–11:35 | 45 | **Lab 1 — Anatomy + part explosion** | lab | เห็น part/merge จริง |
-| 11:35–12:15 | 40 | Data modeling: type selection, ORDER BY vs PARTITION BY, codec, LowCardinality, เลี่ยง Nullable, denormalize | talk | ออกแบบ schema ได้ |
-| 12:15–13:00 | 45 | พักกลางวัน | | |
-| 13:00–13:40 | 40 | **Lab 2 — Schema A/B benchmark** + อ่าน EXPLAIN indexes=1 | lab | ตัวเลขก่อน–หลัง |
-| 13:40–14:15 | 35 | Ingestion: batch (file/url/s3), async_insert, Kafka engine vs Connect, delivery semantics | talk | เลือกวิธี ingest ถูก |
-| 14:15–14:55 | 40 | SQL for analytics + JOIN: semantics, `join_use_nulls`, GLOBAL JOIN, join algorithm, เมื่อไหร่ควร denormalize | talk + demo | เขียน analytic SQL ได้ |
-| 14:55–15:10 | 15 | พัก | | |
-| 15:10–15:45 | 35 | Mutations: ALTER UPDATE/DELETE (async), `mutations_sync`, lightweight DELETE, Replacing/Collapsing (demo) | talk + demo | ไม่ใช้ mutation ผิดที่ |
-| 15:45–16:00 | 15 | Query acceleration preview: projections, skip index, materialized view (ต่อ Lab 5) | talk | รู้ทางเลือก |
-
----
-
-## 5. Day 2 — Distributed, Scaling & Production Ops (420 นาที)
-
-| เวลา | นาที | Module | รูปแบบ | ผลลัพธ์ |
-|---|---|---|---|---|
-| 09:00–09:15 | 15 | Recap + map ของวัน | talk | |
-| 09:15–10:00 | 45 | Sharding vs replication, Distributed engine (ไม่เก็บ data), ReplicatedMergeTree, Keeper, `ON CLUSTER`, resharding | talk + diagram | แยก shard/replica ออก |
-| 10:00–10:40 | 40 | Configuring (M10): config.xml / users.xml / config.d, settings profile, precedence, SQL RBAC & TLS overview | talk | หา setting ถูกที่ก่อน deploy |
-| 10:40–10:55 | 15 | พัก | | |
-| 10:55–11:45 | 50 | **Lab 4 — Deploy Cluster 2×2 + Keeper 3 node (M11)**, ON CLUSTER, GLOBAL JOIN, kill replica แล้วดู catch-up | lab | ดูแล cluster เบื้องต้นได้ |
-| 11:45–12:20 | 35 | Managing data (M9): TTL (`ttl_only_drop_parts=1` + tiered to S3/MinIO), partition management, BACKUP/RESTORE, schema evolution | talk | วาง retention ได้ |
-| 12:20–13:05 | 45 | พักกลางวัน | | |
-| 13:05–13:50 | 45 | **Lab 5 — MV real-time pipeline** (รวม 10-min recap `-State/-Merge`): source → raw → MV → dashboard query + TTL | lab | ต่อ real-time pipeline |
-| 13:50–14:30 | 40 | Operating: system.query_log/parts/replicas/mutations, Prometheus, metric ที่ต้องเฝ้า, incident playbook | talk | รู้ว่าเฝ้าอะไร |
-| 14:30–14:45 | 15 | พัก | | |
-| 14:45–15:25 | 40 | **Lab 6 — Incident drill** (4 เคส seeded) | lab | debug ได้จริง |
-| 15:25–16:00 | 35 | Production readiness: sizing, HA topology, upgrade/rollout, checklist + มอบหมาย Lab 7 / capstone | talk | ไป prod ได้ |
+| เวลา | นาที | บล็อก | ถ้าเวลาขาด |
+|---|---|---|---|
+| 09:00–09:20 | 20 | Opening, baseline quiz 5 ข้อ, env check + **L0 first contact** | ย่อ quiz เหลือ 3 ข้อ |
+| 09:20–09:45 | 25 | Use cases + เมื่อไหร่ **ไม่ควร** ใช้ (OLTP, row update ถี่, transaction) | พูด 15 นาที |
+| 09:45–10:35 | 50 | Architecture: part / merge / granule / sparse primary index | ตัดไม่ได้ |
+| 10:35–10:50 | 15 | พัก | |
+| 10:50–11:35 | 45 | **Lab 1 — Anatomy + part explosion** | ตัดขั้น stretch |
+| 11:35–12:15 | 40 | Data modeling: type selection, ORDER BY vs PARTITION BY, codec, denormalize | ย่อ codec เหลือ 3 นาที |
+| 12:15–13:00 | 45 | พักกลางวัน | |
+| 13:00–13:40 | 40 | **Lab 2 — Schema A/B benchmark** + `EXPLAIN indexes = 1` (`use_query_condition_cache = 0`) | ใช้ schema สำเร็จรูป ไม่ต้องเขียนเอง |
+| 13:40–14:05 | 25 | Ingestion talk: batch (`10k–100k`), `async_insert`, delivery semantics, Kafka 5 นาที | Kafka เหลือ 2 นาที |
+| 14:05–14:30 | 25 | **Lab 3 (สั้น):** โหลดไฟล์, `async_insert`, ส่งซ้ำดู dedupe | เป็น demo โดยผู้สอน |
+| 14:30–14:45 | 15 | พัก | |
+| 14:45–15:20 | 35 | SQL + JOIN: talk 20 นาที (`join_use_nulls`, `GLOBAL JOIN`, denormalize, dictionary 3 นาที) + exercise 15 นาที | exercise เหลือ 1 ข้อ |
+| 15:20–15:35 | 15 | Mutations: live demo (`ALTER UPDATE` vs Lightweight `UPDATE`/`DELETE` vs `ReplacingMergeTree`) | |
+| 15:35–16:00 | 25 | **M7 — MV + `-State`/`-Merge` + demo "MV เงียบ"** (projections/skip index ย้ายไป reading) | |
+| 16:00–16:30 | 30 | *Buffer / Q&A / ชดเชยเวลา* | |
 
 ---
 
-## 6. Lab Progression (รวมสองทีม)
+## 5. Day 2 — Distributed, Scaling & Production Ops (345 นาทีสอนจริง + buffer 16:00–16:30)
+
+| เวลา | นาที | บล็อก | ถ้าเวลาขาด |
+|---|---|---|---|
+| 09:00–09:10 | 10 | Recap + map ของวัน | |
+| 09:10–09:50 | 40 | Sharding vs replication, Distributed, Keeper, `ON CLUSTER`, resharding | |
+| 09:50–10:05 | 15 | **M10 — Config layers + precedence** (ส่วนลงมือตั้ง setting 3 ระดับทำใน Lab 4) | RBAC/TLS เป็น reading |
+| 10:05–10:20 | 15 | พัก | |
+| 10:20–11:15 | 55 | **Lab 4 — Cluster 2×2 + Keeper 3 โหนด (M11)** | ใช้ compose สำเร็จรูป ผู้เรียนทำแค่ `ON CLUSTER` + ตั้ง setting 3 ระดับ + kill replica |
+| 11:15–11:45 | 30 | **M9 — Managing data:** TTL (`ttl_only_drop_parts = 1`), partition, backup concept, tiered storage เป็น demo | |
+| 11:45–12:45 | 60 | **Lab 5 — MV real-time pipeline** (รวม recap `-State`/`-Merge` สั้น ๆ) | TTL/backfill เป็น stretch; เสร็จก่อนไปพักกลางวันก่อนได้ |
+| 12:45–13:30 | 45 | พักกลางวัน *(หมายเหตุ: ขยับจาก 12:15 เพื่อรองรับ Lab 5 — แจ้งผู้จัดล่วงหน้า)* | |
+| 13:30–14:05 | 35 | **M12 — Operating:** system tables, Prometheus metrics, incident playbook | |
+| 14:05–14:50 | 45 | **Lab 6 — Incident drill 4 เคส** (too many parts, memory limit, stuck mutation, replica lag) | เหลือ 3 เคส |
+| 14:50–15:05 | 15 | พัก | |
+| 15:05–15:30 | 25 | Production readiness: sizing, HA topology, rolling upgrade (`server` ก่อน `keeper`), checklist | |
+| 15:30–16:00 | 30 | **Quiz 10 ข้อ + Q&A + แนะนำ take-home capstone** | |
+| 16:00–16:30 | 30 | *Buffer / Q&A / ชดเชยเวลา* | |
+
+---
+
+## 6. Lab Progression (~40–46% ของเวลาสอนทุกวัน)
 
 | Lab | ชื่อ | เวลา | Dataset | สิ่งที่ได้ | Checkpoint |
 |---|---|---|---|---|---|
 | L0 | First contact | 15 | snapshot สำเร็จรูป | ต่อได้ ดู compression ratio | "ทำไม COUNT(*) ถูกกว่า SELECT *" |
-| Lab 1 | Anatomy + part explosion | 45 | generated events 5–10M แถว | เห็น part/merge/disk, เข้าใจ batch insert | ทำนายจำนวน part ก่อนรัน |
+| Lab 1 | Anatomy + part explosion | 45 | generated events | เห็น part/merge/disk, เข้าใจ batch insert | ทำนายจำนวน part ก่อนรัน |
 | Lab 2 | Schema A/B benchmark | 40 | ชุดเดิม | พิสูจน์ว่า ORDER BY/partition/codec เปลี่ยนต้นทุนจริง | อธิบายว่าทำไมแบบที่ชนะชนะ |
-| Lab 3 (hw/demo) | Batch + streaming ingest | 35 | CSV/Parquet + Redpanda | ต่อ Kafka → CH, at-least-once | duplicate เกิดขั้นไหน แก้ที่ไหน |
-| Lab 4 | Cluster 2×2 + Keeper | 50 | ชุดเดิม | ON CLUSTER, Distributed, failover | insert shard 1 อ่านจาก node อื่นได้ |
-| Lab 5 | MV real-time pipeline | 45 | event stream | AggregatingMergeTree + TTL + backfill | ผล MV ตรงกับ query ตรงไหม |
-| Lab 6 | Incident drill | 40 | seeded 4 เคส | debug จาก system tables | วินิจฉัยก่อนใบ้ |
-| Lab 7 (hw) | TTL + tiered + backup | — | — | retention ระดับ production | — |
-| Capstone | take-home (ข้อ 12) | 90 | requirement ธุรกิจ | ประกอบทุกส่วน | rubric |
+| Lab 3 | Batch + `async_insert` + dedupe (in-class) | 25 | ไฟล์ตัวอย่าง | โหลดไฟล์, `async_insert`, ส่งซ้ำดู dedupe | duplicate เกิดขั้นไหน แก้ที่ไหน |
+| Lab 4 | Cluster 2×2 + Keeper + Config 3 ระดับ | 55 | ชุดเดิม | `ON CLUSTER`, setting 3 ระดับ, failover | insert shard 1 อ่านจาก node อื่นได้ |
+| Lab 5 | MV real-time pipeline | 60 | event stream | AggregatingMergeTree (`-State`/`-Merge`), stretch: TTL/backfill | ผล MV ตรงกับ query ตรงไหม |
+| Lab 6 | Incident drill (4 เคส) | 45 | seeded 4 เคส | debug จาก system tables | วินิจฉัยก่อนใบ้ |
+| Lab 7 (hw) | TTL + tiered + backup | — | — | retention & backup ระดับ production | — |
+| Capstone | take-home (ข้อ 11) | 90 | requirement ธุรกิจ | ประกอบทุกส่วน (พร้อม rubric) | rubric + quiz ท้าย Day 2 |
 
 **Checkpoint pattern ทุก 25–30 นาที:** predict → run → compare
 
@@ -114,20 +118,20 @@
 3. `EXPLAIN indexes=1` ให้เห็น sparse index prune
 4. `join_use_nulls` gotcha: LEFT JOIN ได้ `0` ไม่ใช่ `NULL` → แก้ด้วย `join_use_nulls=1`
 5. mutation async: `ALTER DELETE` ตอบทันที แต่ SELECT ยังเห็นข้อมูลเดิม → ดู `system.mutations.is_done`
-6. MV เงียบ: insert ผ่าน path อื่น MV ไม่ทำงาน — บั๊กที่พบบ่อยสุดใน prod
+6. MV เงียบ: insert ผ่าน path อื่น MV ไม่ทำงาน — บั๊กที่เจอบ่อยใน prod
 7. replica catch-up: stop replica → insert → start → ดู queue drain
 
 ---
 
 ## 8. Misconceptions (ใส่ให้ครบในสไลด์)
 
-- merge เป็น background ไม่ใช่ merge-on-read; INSERT แล้วอ่านได้ทันที แต่ UPDATE/DELETE ต้อง rewrite part
+- merge เป็น background ไม่ใช่ merge-on-read; INSERT แล้วอ่านได้ทันที แต่ heavy `ALTER UPDATE/DELETE` ต้อง rewrite part
 - ORDER BY ไม่ใช่ B-tree PK — เป็น sparse index, เรียงแยกกันแต่ละ part, ไม่ unique
-- INSERT เล็กถี่ → part explosion (`parts_to_throw_insert` default 3000 ต่อ partition); INSERT ไม่ใช่ transaction → batch ให้ใหญ่
-- Mutation เป็น async และแพง — ไม่ใช่ทางสำหรับ row-level update ถี่; ReplacingMergeTree/CollapsingMergeTree แทน
+- INSERT เล็กถี่ → part explosion (`parts_to_throw_insert` default 3000 ต่อ partition); INSERT ไม่ใช่ transaction → batch ให้ใหญ่ (`10k–100k` แถว)
+- Heavy mutation เป็น async และแพง ส่วน Lightweight `UPDATE` (Patch Parts) ยังนับรวม part limit และปิด Skipping Index/Projections ระหว่างค้าง merge — ไม่เหมาะกับการอัปเดตถี่ระดับ OLTP
 - ReplacingMergeTree dedupe เป็น eventual — ต้อง `FINAL` หรือ `argMax`
-- JOIN ต่างจาก RDBMS: right table เข้า memory, ไม่มี index nested loop, `join_use_nulls=0` โดย default → ค่าที่หายกลายเป็น `0`/`''`, distributed ต้อง GLOBAL JOIN, ทางที่ดีคือ denormalize
-- Nullable มีต้นทุน (ไฟล์แยก) และห้ามใช้ใน ORDER BY
+- JOIN ต่างจาก RDBMS: hash join (ค่า default) โหลด right table เข้า memory (มี algorithm อื่นที่ spill ลงดิสก์ได้เช่น `grace_hash`/`partial_merge`), ไม่มี index nested loop, `join_use_nulls = 0` โดย default → ค่าที่หายกลายเป็น `0`/`''`, distributed ต้อง `GLOBAL JOIN`, ทางที่ดีคือ denormalize
+- Nullable มีต้นทุน (ไฟล์แยก) และใช้ใน `ORDER BY` ไม่ได้โดย default (ต้องเปิด `allow_nullable_key = 1` ซึ่งไม่แนะนำ)
 - MV ไม่ใช่ cache — เป็น insert trigger, ไม่ backfill อัตโนมัติ, `POPULATE` มี race
 - Replication ≠ sharding; Distributed engine ไม่เก็บ data
 - ไม่ใช่ OLTP: ไม่มี multi-statement transaction, ไม่เหมาะ high-concurrency single-row
@@ -193,8 +197,9 @@
 
 ---
 
-## 13. ประเด็นที่ต้องตัดสินใจ (ต้องการคำตอบจากคุณ)
+## 13. มติที่ล็อกแล้วใน v3
 
-1. **เวลาเลิก:** Nova ออกแบบ 09:00–16:00 (420 นาที + buffer) แต่ draft แรกผมใช้ 17:00 — จะใช้แบบไหน
-2. **Capstone:** Athena ออกแบบ 90 นาทีในคลาส แต่ตาราง Nova เต็มถึง 16:00 → แนะนำทำเป็น take-home 1 สัปดาห์ + rubric (Day 2 มี incident drill ที่คุณค่าสูงกว่า)
-3. **Streaming lab:** Day 1 ไม่มีช่องพอ — ตอนนี้ผมย้าย Lab 3 เป็น homework/demo และให้ Lab 5 (Day 2) เป็นตัวครอบ streaming จริง ยืนยันได้ไหม
+1. **เวลาเลิก:** เลิก 16:00 (345 นาทีสอนจริง/วัน) + **buffer 30 นาที (16:00–16:30)** สำหรับ Q&A หรือชดเชยเวลา (ไม่ขยายเป็น 17:00)
+2. **Capstone:** ทำเป็น take-home พร้อม rubric และ query ตรวจผลลัพธ์ โดยใช้ **Quiz 10 ข้อท้าย Day 2 (15:30–16:00)** เป็นหลักฐานวัดผลในห้อง
+3. **Streaming & Lab 3:** คง **Lab 3 แบบสั้น (25 นาที)** ไว้ในบ่าย Day 1 (โหลดไฟล์, `async_insert`, dedupe) และให้ **Lab 5 (60 นาที, Day 2)** ครอบ real-time MV pipeline
+4. **จุดที่ต้องประสานงานล่วงหน้า:** พักกลางวัน Day 2 อยู่ที่ **12:45–13:30** (ต่างจาก Day 1 ที่ 12:15–13:00) เพื่อให้ Lab 5 จบก่อนพักกลางวัน — ควรแจ้งผู้จัดล่วงหน้า หรือสลับ Lab 5 ไปหลังพักหากสถานที่บังคับเวลาพักกลางวันตรงกันทั้ง 2 วัน

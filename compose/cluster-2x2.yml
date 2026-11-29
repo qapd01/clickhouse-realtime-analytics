@@ -35,6 +35,8 @@ services:
         soft: 262144
         hard: 262144
     environment:
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
       SHARD: "01"
       REPLICA: "r1"
     volumes:
@@ -57,6 +59,8 @@ services:
         soft: 262144
         hard: 262144
     environment:
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
       SHARD: "01"
       REPLICA: "r2"
     volumes:
@@ -79,6 +83,8 @@ services:
         soft: 262144
         hard: 262144
     environment:
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
       SHARD: "02"
       REPLICA: "r1"
     volumes:
@@ -101,6 +107,8 @@ services:
         soft: 262144
         hard: 262144
     environment:
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
       SHARD: "02"
       REPLICA: "r2"
     volumes:
