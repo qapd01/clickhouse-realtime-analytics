@@ -90,10 +90,10 @@ ClickHouse แยกโครงสร้างไฟล์ภายใน Part 
 ### 2.1 Granule และ Adaptive Index Granularity
 - **Granule** คือหน่วยย่อยที่สุดที่ ClickHouse อ่านจากดิสก์เพื่อประมวลผล
 - ค่าเริ่มต้นคือ `index_granularity = 8192` แถว ทำงานร่วมกับ **Adaptive Index Granularity** (`index_granularity_bytes = 10485760` หรือ 10 MiB) — ระบบจะตัดจบ 1 Granule เมื่อสะสมครบ **8,192 แถว** หรือเมื่อขนาดข้อมูลรวมแตะ **10 MiB** อย่างใดอย่างหนึ่งถึงก่อน เพื่อไม่ให้ตารางที่มีแถวกว้างมาก ๆ (เช่น JSON/String ยาว) กิน RAM พุ่งตอนอ่าน
-- **นามสกุลไฟล์ Mark:**
-  - `.mrk` = Wide Part ที่ปิด Adaptive Granularity (`index_granularity_bytes = 0`)
-  - `.mrk2` = Wide Part ที่เปิด Adaptive Granularity (เก็บจำนวนแถวต่อ granule เพิ่ม)
-  - `.mrk3` = Compact Part (รวม mark ทุกคอลัมน์ไว้ไฟล์เดียว)
+- **นามสกุลไฟล์ Mark** *(บน ClickHouse `26.8` เปิดบีบอัด mark เป็นค่าเริ่มต้น `compress_marks = 1` จึงมีตัว `c` นำหน้าเป็น `.cmrk*`)*:
+  - `.mrk` / `.cmrk` = Wide Part ที่ปิด Adaptive Granularity (`index_granularity_bytes = 0`)
+  - **`.mrk2` / `*.cmrk2`** = **Wide Part** ที่เปิด Adaptive Granularity (แยกไฟล์รายคอลัมน์ เก็บจำนวนแถวต่อ granule เพิ่ม)
+  - **`.mrk3` / `.cmrk3` / `data.cmrk4`** = **Compact Part** (รวม mark ทุกคอลัมน์ไว้ไฟล์เดียว — บน ClickHouse `26.8` จะเห็นเป็น `data.cmrk4` ส่วนรุ่นเก่ากว่าจะเป็น `.mrk3` / `.cmrk3`)
 
 ### 2.2 ทำไมต้องเป็น Sparse Primary Index?
 B-tree เก็บ pointer ชี้ไปที่ *ทุกแถว* ซึ่งใหญ่เกินกว่าจะอยู่ใน RAM เมื่อข้อมูลมีหลักหมื่นล้านแถว ClickHouse จึงเก็บค่า `PRIMARY KEY` **เฉพาะแถวแรกของแต่ละ Granule** (เช่น 81.92 ล้านแถว ÷ 8,192 = แค่ 10,000 entries ใน `primary.idx`) ทำให้โหลดเข้า RAM ได้ทั้งหมด
@@ -297,6 +297,19 @@ ORDER BY table;
 |---|---|---:|---:|---:|---|
 | `events_tiny` | `Compact` | `5` | `5` | `9.83 KiB` | 5 แถวแต่แตกเป็น 5 parts (~2 KiB/แถว เพราะ metadata ซ้ำซ้อน 5 ชุด) |
 | `events_v1` | `Wide` | `1` | `1,000,000` | `18.31 MiB` | 1 ล้านแถวเป็น part เดียว (~19 bytes/แถวหลังบีบอัด) และข้ามเกณฑ์เป็น `Wide` |
+
+**เดโมเสริมบนจอผู้สอน (ส่องไฟล์จริงบนดิสก์ — Compact vs Wide):**
+```bash
+# ดูโฟลเดอร์ Part และไฟล์ข้างในของ Compact Part (events_tiny)
+docker exec ch-single sh -c 'ls -la /var/lib/clickhouse/data/shopflow/events_tiny/all_*'
+
+# ดูไฟล์ข้างในของ Wide Part (events_v1)
+docker exec ch-single sh -c 'ls -la /var/lib/clickhouse/data/shopflow/events_v1/all_*'
+```
+จุดชี้ให้ผู้เรียนดูบน ClickHouse `26.8` (สังเกตว่า ClickHouse บีบอัด index และ mark file ให้เป็นค่าเริ่มต้นด้วย จึงลงท้ายด้วย `.cidx` / `.cmrk*`):
+- **`events_tiny` (Compact):** มีไฟล์ข้อมูลรวมก้อนเดียว `data.bin` + `data.cmrk4` และหลังสั่ง `SYSTEM START MERGES` จะเห็นโฟลเดอร์ใหม่ `all_1_5_1` (รวม block 1..5 ที่ merge level 1)
+- **`events_v1` (Wide):** แยกไฟล์รายคอลัมน์ชัดเจน เช่น `event_time.bin` + `event_time.cmrk2`, `country.bin` + `country.cmrk2`, `product_id.bin` + `product_id.cmrk2`
+- **ไฮไลต์ 2 ไฟล์:** `primary.cidx` ขนาดแค่ **~521 bytes** สำหรับข้อมูล 1,000,000 แถว (พิสูจน์ว่า Sparse Index เล็กมากจนอยู่ใน RAM ได้หมด) และ `count.txt` (7 bytes เก็บเลข `1000000` — เหตุผลที่ `SELECT count()` ตอบได้ทันที)
 
 ### ขั้นที่ 4: เปิด Merge กลับ และรัน `EXPLAIN indexes = 1`
 ```sql
