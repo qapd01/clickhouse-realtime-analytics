@@ -332,7 +332,8 @@ def build_day1(out_path: Path):
         kicker="M04 · ClickHouse SQL Idioms",
         title="ฟังก์ชันวิเคราะห์ที่ทำให้ ClickHouse เหนือกว่า SQL ทั่วไป",
         subtitle="ตัวอย่างบน `shopflow.events_v2` — เร็ว ประหยัด RAM และเขียนสั้นกว่ามาก",
-        code="""-- 1) DAU: เทียบแม่นยำ (uniqExact) vs ประมาณการเร็วและกิน RAM น้อยกว่ามาก (uniq / HLL)
+        code="""
+-- 1) DAU: เทียบแม่นยำ (uniqExact) vs ประมาณการเร็วและกิน RAM น้อยกว่ามาก (uniq / HLL)
 SELECT toDate(event_time) AS d, uniqExact(user_id) AS dau_exact, uniq(user_id) AS dau_approx
 FROM shopflow.events_v2 GROUP BY d ORDER BY d;
 
@@ -429,7 +430,8 @@ FROM shopflow.events_v2 GROUP BY country;""",
         kicker="M07 · Pattern Preview (Lab 5 ใน Day 2)",
         title="โครงสร้าง MV + AggregatingMergeTree ที่ใช้จริงใน Production",
         subtitle="จับคู่ `SimpleAggregateFunction` (sum/count) + `AggregateFunction` (`uniqState`/`uniqMerge`)",
-        code="""-- Target Table: เก็บสรุปรายชั่วโมง (สังเกต Decimal(38, 2) ตาม return type ของ sum(Decimal))
+        code="""
+-- Target Table: เก็บสรุปรายชั่วโมง (สังเกต Decimal(38, 2) ตาม return type ของ sum(Decimal))
 CREATE TABLE shopflow.hourly_revenue (
     hour_bucket  DateTime,
     country      LowCardinality(String),

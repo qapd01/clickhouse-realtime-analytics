@@ -303,18 +303,26 @@ ORDER BY table;
 -- เปิด merge กลับ (ในงานจริงปล่อยให้ background merge รวมเอง ไม่ต้องสั่ง OPTIMIZE TABLE)
 SYSTEM START MERGES shopflow.events_tiny;
 
--- ดูการใช้ Sparse Primary Index (ปิด Query Condition Cache เพื่อดูผลดิบ)
+-- 5a) กรองด้วยคอลัมน์ใน ORDER BY (ปิด Query Condition Cache เพื่อดูผลดิบ)
 EXPLAIN indexes = 1
 SELECT count()
 FROM shopflow.events_v1
 WHERE event_time >= now() - INTERVAL 10 DAY AND event_time < now() - INTERVAL 9 DAY
 SETTINGS use_query_condition_cache = 0;
+
+-- 5b) เทียบกับคอลัมน์ที่ "ไม่อยู่ใน" ORDER BY (ปูทางเข้าสู่ M02)
+EXPLAIN indexes = 1
+SELECT count()
+FROM shopflow.events_v1
+WHERE country = 'TH'
+SETTINGS use_query_condition_cache = 0;
 ```
 
 **ผลที่ยืนยันแล้วบน ClickHouse `26.8.49.6`:**
-- ในส่วน `Indexes:` → `PrimaryKey` จะแสดง:
+- **5a (`WHERE event_time ...`):** ในส่วน `Indexes:` → `PrimaryKey` จะแสดง:
   - `Search Algorithm: binary search` (เพราะ `event_time` คือคอลัมน์แรกของ `ORDER BY`)
-  - `Granules: 5/123` (ตาราง 1 ล้านแถวมีทั้งหมด `123` granules — ≈ 1,000,000 / 8,192 — แต่ query กรอง 1 วันอ่านเพียง **`5` granules** ตัดทิ้งกว่า 95%)
+  - `Granules: 5/123` หรือ `6/123` (ตาราง 1 ล้านแถวมีทั้งหมด `123` granules — ≈ 1,000,000 / 8,192 — แต่ query กรอง 1 วันอ่านเพียง **`5–6` granules** ตัดทิ้งกว่า 95%)
+- **5b (`WHERE country = 'TH'`):** จะแสดง `Condition: true` และ `Granules: 123/123` (Full Scan 100% เพราะ `country` ไม่อยู่ใน `ORDER BY`) — ใช้เป็นจุดเชื่อมเข้าสู่ **M02** ทันทีว่าทำไมต้องออกแบบ `ORDER BY` ให้ตรงกับเงื่อนไข `WHERE` ที่ใช้งานจริง
 - หลังจาก `SYSTEM START MERGES shopflow.events_tiny;` ไม่กี่วินาที ให้ลองรัน `labs/01-anatomy/checkpoint.sql` เพื่อตรวจว่า `events_tiny` ถูกรวมเหลือ `active_parts = 1` ขณะที่ `total_rows` ยังเป็น `5` เท่าเดิม (และ `events_v1` มี `1,000,000` แถว)
 
 **Troubleshooting ระหว่างทำ Lab 1:**

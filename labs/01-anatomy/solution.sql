@@ -46,9 +46,16 @@ ORDER BY table;
 -- 4) เปิด merge กลับ (ในงานจริงปล่อยให้ background merge รวมเอง ไม่ต้องสั่ง OPTIMIZE TABLE)
 SYSTEM START MERGES shopflow.events_tiny;
 
--- 5) ดูการใช้ Sparse Primary Index (ปิด cache เพื่อดูผลดิบ)
+-- 5a) ดูการใช้ Sparse Primary Index เมื่อกรองด้วยคอลัมน์ใน ORDER BY (ปิด cache เพื่อดูผลดิบ)
 EXPLAIN indexes = 1
 SELECT count()
 FROM shopflow.events_v1
 WHERE event_time >= now() - INTERVAL 10 DAY AND event_time < now() - INTERVAL 9 DAY
+SETTINGS use_query_condition_cache = 0;
+
+-- 5b) เทียบกับคอลัมน์ที่ "ไม่อยู่ใน" ORDER BY -> จะเห็น Condition: true, Granules: 123/123 (Full Scan)
+EXPLAIN indexes = 1
+SELECT count()
+FROM shopflow.events_v1
+WHERE country = 'TH'
 SETTINGS use_query_condition_cache = 0;
