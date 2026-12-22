@@ -32,25 +32,25 @@
 ## 1. ClickHouse JOIN Internals & Disk-Spilling Algorithms (15:00–15:04)
 
 **ข้อความบนสไลด์:**
-> **กฎเหล็กข้อแรกของ JOIN ใน ClickHouse: เอาตารางเล็กไว้ฝั่งขวาเสมอ!**
-> - Default เป็น **Hash Join**: โหลด **ตารางฝั่งขวาทั้งหมด** มาสร้าง Hash Table ใน RAM แล้วค่อยสตรีมตารางฝั่งซ้ายมา probe
-> - ไม่มี B-Tree Index Nested Loop Join แบบ RDBMS
-> - ถ้าฝั่งขวาใหญ่เกิน RAM → `Memory limit exceeded` (OOM)
-> - ทางออกเมื่อฝั่งขวาใหญ่: ใช้ Disk-spilling `join_algorithm` เช่น **`grace_hash`** หรือ **`partial_merge`**
+> **กลไก Hash Join ใน ClickHouse (อัปเดตสำหรับ `26.8` LTS):**
+> - Hash Join โหลด **ฝั่ง Build (ขวา)** เข้า RAM แล้วสตรีมฝั่งซ้ายมา probe — **แนวปฏิบัติที่ดีคือวางตารางเล็กไว้ขวาเสมอ**
+> - **อัปเดต `26.8` LTS:** ค่า default เปิด `query_plan_join_swap_table = 'auto'` → ถ้ารู้ขนาดตารางจาก metadata ClickHouse จะ **สลับซ้าย–ขวาให้อัตโนมัติ** (รวมถึงแปลง `LEFT` เป็น `RIGHT JOIN`) และสร้าง Runtime Filter ให้ด้วย!
+> - **จุดที่ยังต้องระวัง OOM:** (1) ฝั่งขวาเป็น **Subquery/CTE** ที่ประมาณจำนวนแถวไม่ได้ (auto-swap พลาด), (2) **ตารางใหญ่ × ตารางใหญ่ (Fact × Fact)** ที่สลับฝั่งไหนก็เกิน RAM, (3) คลัสเตอร์รุ่นเก่า (23.x–24.x)
+> - ทางออกเมื่อฝั่งขวาใหญ่จริง: ใช้ Disk-spilling `join_algorithm` เช่น **`grace_hash`** หรือ **`partial_merge`**
 
 ```mermaid
 flowchart LR
-    R["ตารางฝั่งขวา (ควรเป็นตารางเล็ก)\nเช่น dim_products (50K แถว)"] --> HT["สร้าง Hash Table ใน RAM"]
-    L["ตารางฝั่งซ้าย (ตารางใหญ่)\nเช่น events_v2 (2M+ แถว)"] --> S["Stream อ่านทีละ Block"]
+    R["ฝั่ง Build (ควรเป็นตารางเล็ก)\nเช่น dim_products (50K แถว)"] --> HT["สร้าง Hash Table ใน RAM"]
+    L["ฝั่ง Probe (ตารางใหญ่)\nเช่น events_v2 (2M+ แถว)"] --> S["Stream อ่านทีละ Block"]
     HT --> P["Probe & Match"]
     S --> P
     P --> OUT["ผลลัพธ์ JOIN"]
 ```
 
 **บทพูดผู้สอน:**
-> "ใน PostgreSQL เรามักไม่ต้องสนว่าตารางไหนอยู่ซ้ายหรือขวา เพราะ optimizer ใช้ B-Tree Index Nested Loop ช่วยได้ แต่ใน ClickHouse ไม่มี B-Tree ครับ ค่าเริ่มต้นคือ **Hash Join** ซึ่งจะโหลด *ตารางฝั่งขวา* เข้าไปสร้าง Hash Table ใน RAM ก่อน แล้วค่อยสตรีมตารางฝั่งซ้ายมาเทียบ  
-> ถ้าคุณเผลอเอา `events_v2` 100 ล้านแถวไปไว้ฝั่งขวาแล้ว `dim_products` 5 หมื่นแถวไว้ฝั่งซ้าย ClickHouse จะพยายามโหลด 100 ล้านแถวเข้า RAM จนพังด้วย `Memory limit exceeded` ทันที  
-> และถ้าจำเป็นต้อง JOIN ตารางใหญ่กับตารางใหญ่จริง ๆ ให้สลับ `join_algorithm` ไปใช้ตัวที่ spill ลงดิสก์ได้อย่าง **`grace_hash`** หรือ **`partial_merge`** เพื่อแลกความเร็วกับความปลอดภัยไม่ให้ OOM"
+> "ใน ClickHouse ไม่มี B-Tree Index Nested Loop แบบ Postgres ครับ กลไกหลักคือ **Hash Join** ซึ่งจะโหลด *ฝั่งขวา (Build side)* เข้าไปสร้าง Hash Table ใน RAM ก่อน แล้วค่อยสตรีมฝั่งซ้ายมาเทียบ  
+> **ข่าวดีใน ClickHouse `26.8` LTS:** ค่า default เปิด `query_plan_join_swap_table = 'auto'` ไว้แล้ว ถ้าระบบรู้ขนาดตารางตรงๆ เช่น `dim_products` 5 หมื่นแถว JOIN `events_v2` 2 ล้านแถว ต่อให้เราเผลอวางตารางใหญ่ไว้ขวา ClickHouse จะสลับเอาตารางเล็กไปเป็นฝั่ง Build ให้เอง (เช็กได้ด้วย `EXPLAIN` จะเห็น `e[2000000] ⋈ p[50000]`)  
+> **แต่ห้ามชะล่าใจครับ!** ถ้าฝั่งขวาเป็น Subquery/CTE ที่ optimizer เดาขนาดไม่ได้ หรือเป็น **Fact × Fact ที่ใหญ่ทั้งคู่** สลับฝั่งไหนก็ล้น RAM (`Memory limit exceeded`) อยู่ดี — ดังนั้นเรายังควรวางตารางเล็กไว้ขวาเป็นนิสัย และถ้าจำเป็นต้อง JOIN ตารางใหญ่×ใหญ่จริง ๆ ให้ใช้ disk-spilling อย่าง **`grace_hash`** หรือ **`partial_merge`**"
 
 ### ตัวอย่างการวางตารางและการใช้ Disk-Spilling
 

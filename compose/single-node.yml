@@ -44,3 +44,9 @@ services:
 
 volumes:
   ch_single_data:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 198.18.10.0/24

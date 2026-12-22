@@ -303,7 +303,41 @@ def build_day1(out_path: Path):
             "**Kafka Engine (5-min Overview):** Streams topics into target tables via MV — **not inherently Exactly-Once**; design downstream tables for idempotency",
         ],
         callout=("warn", "Common Pitfall", "`ReplacingMergeTree` deduplicates **eventually (during background merges)** — until merge completes, duplicates remain visible unless queried with `FINAL` or `argMax()`."),
-        notes="Explain why `wait_for_async_insert = 1` matters: setting it to 0 returns OK before flushing to disk, risking data loss on node crash.",
+        notes=(
+            "1) wait_for_async_insert = 1 matters: setting it to 0 returns OK before flushing to disk, risking silent data loss on crash.\n"
+            "2) insert_deduplication_token: ReplicatedMergeTree hashes block contents by default, which breaks if retry reorders rows or updates now()/synced_at. Pass an explicit token (e.g. dag_run_chunk01) for idempotent retries.\n"
+            "   Caveats: never reuse tokens for new data (silently dropped), window is 100 blocks/7 days, disabled by default on single-node MergeTree, and row updates across batches still require ReplacingMergeTree."
+        ),
+    )
+
+    add_table_slide(
+        prs,
+        kicker="M03 · Deep Dive: async_insert",
+        title="Why Enable async_insert and Still Wait? (Shared Van Analogy)",
+        headers=["Setting", "Behavior", "Pros / Cons", "Best Fit"],
+        rows=[
+            [
+                "`async_insert = 0`\n(Sync · Separate Taxis)",
+                "1 `INSERT` creates 1 Part immediately",
+                "Durable, but high-frequency tiny inserts trigger `Too many parts`",
+                "Pre-batched workloads (10,000–100,000 rows/insert)",
+            ],
+            [
+                "`async_insert = 1` +\n`wait = 1` (Safe Async · Shared Van + Wait)",
+                "Server buffers into 1 Part and waits for disk flush before returning OK",
+                "No part explosion & durable (errors surface for retry); minor timeout latency",
+                "Many services sending small inserts that cannot lose data",
+            ],
+            [
+                "`async_insert = 1` +\n`wait = 0` (Fire & Forget · Drop & Leave)",
+                "Enqueues into memory buffer and returns OK immediately",
+                "Lowest latency, but node crash or bad format causes silent data loss",
+                "Logs, telemetry, or metrics where occasional loss is acceptable",
+            ],
+        ],
+        col_widths=[2.6, 2.7, 3.63, 2.9],
+        footnote="🚐 **Mental Model:** `async_insert = 1` puts 100 clients into one shared van (1 Part) · `wait_for_async_insert = 1` waits until the van delivers to disk before saying OK.",
+        notes="Use the 'shared van vs separate taxis' analogy: 100 clients taking 100 taxis = 100 parts (Too many parts). Sharing a van (async_insert=1) and waiting for delivery (wait=1) gives 1 part + durability + backpressure.",
     )
 
     _add_en_lab_slide(
@@ -353,12 +387,33 @@ SELECT level, count() AS users FROM (
     FROM shopflow.events_v2 GROUP BY user_id
 ) GROUP BY level ORDER BY level;
 
--- 3) Aggregate Combinator (-If) + Percentiles (quantiles) + Top-K
+-- 3) Aggregate Combinator (-If) + Percentiles (quantilesIf) + Top-K
 SELECT country, countIf(event_type = 'purchase') AS orders,
-       quantiles(0.5, 0.95)(amount) AS p50_p95, topK(5)(product_id) AS hot_items
+       quantilesIf(0.5, 0.95)(amount, event_type = 'purchase') AS p50_p95,
+       topK(5)(product_id) AS hot_items
 FROM shopflow.events_v2 GROUP BY country;""",
         takeaway="💡 **Always verify query cost:** Run `EXPLAIN indexes = 1` and inspect `read_rows` / `memory_usage` in `system.query_log`.",
         notes="Highlight that `uniq()` uses HyperLogLog (~1–2% error) while consuming a fraction of the RAM required by `uniqExact()`—ideal for dashboards.",
+    )
+
+    add_two_col_slide(
+        prs,
+        kicker="M04 · Before vs After",
+        title="Standard SQL (RDBMS) vs. ClickHouse Idioms",
+        left_title="🐢 Standard SQL (Postgres / MySQL)",
+        left_items=[
+            "**Q1 (DAU):** `COUNT(DISTINCT user_id)` — full Hash Set in RAM grows linearly and risks OOM at 50M+ users",
+            "**Q2 (7-Day Funnel):** 3 CTEs + 2 Range Self-JOINs (~35 lines, 3 table scans) plus manual `NULL` / `toDateTime(0)` handling",
+            "**Q3 (Stats + Top-5):** Verbose `SUM(CASE WHEN ...)`, sorting `PERCENTILE_CONT`, plus a separate Top-5 subquery joined back",
+        ],
+        right_title="⚡ ClickHouse Idioms",
+        right_items=[
+            "**Q1 (DAU):** `uniq(user_id)` uses fixed KB-scale RAM — run separately vs. `uniqExact` and compare `memory_usage` in `system.query_log`",
+            "**Q2 (7-Day Funnel):** `windowFunnel(604800)(...)` in **6 lines, single scan**, zero JOINs — adding step 4 is just 1 extra condition",
+            "**Q3 (Stats + Top-5):** `countIf` + `quantilesIf` + `topK(5)` **in a single pass** with zero nested subqueries",
+        ],
+        footer_note="📌 Full side-by-side comparison SQL (Q1 RAM benchmark, Q2 35-line Self-JOIN, Q3 CASE WHEN) is in `teaching/day-1/M04-sql-analytics.md`.",
+        notes="Emphasize both conciseness and cost savings: even on 2M rows, Q1 RAM drops ~30% (41.68 MiB vs 29.37 MiB), and at 50M+ users it prevents OOM.",
     )
 
     add_two_col_slide(
@@ -367,9 +422,9 @@ FROM shopflow.events_v2 GROUP BY country;""",
         title="How ClickHouse JOINs Differ from PostgreSQL / MySQL",
         left_title="JOIN Rules & Gotchas",
         left_items=[
-            "**Hash Join (default):** Loads the **entire right-hand table into RAM** → always place the smaller table on the right!",
+            "**Hash Join:** Loads the build (right) side into RAM → keep the smaller table on the right *(in `26.8`, `query_plan_join_swap_table = 'auto'` auto-swaps known tables, but can miss on Subqueries/CTEs)*",
             "**`join_use_nulls = 0` (Live Demo #4):** Unmatched `LEFT JOIN` rows return `0` or `''`, NOT `NULL`!",
-            "**Right table exceeds RAM:** Switch to `join_algorithm = 'grace_hash'` or `'partial_merge'` to spill to disk",
+            "**Large × Large (Fact × Fact):** Swapping won't fit RAM → use `join_algorithm = 'grace_hash'` or `'partial_merge'` (disk-spilling)",
             "**Distributed tables:** Use `GLOBAL JOIN` to avoid broadcasting the right-hand subquery repeatedly across shards",
         ],
         right_title="Faster Alternatives to JOIN",
@@ -380,8 +435,8 @@ FROM shopflow.events_v2 GROUP BY country;""",
         ],
         left_color=C_RED,
         right_color=C_GREEN,
-        footer_note="🎯 **Exercise (15 min):** Compare `events_v2 JOIN dim_products` (right vs. left placement) and test `SET join_use_nulls = 1`",
-        notes="Run Live Demo #4 to prove that LEFT JOIN yields 0 instead of NULL by default—a classic source of silent financial reporting bugs.",
+        footer_note="🎯 **Exercise (15 min):** Run `EXPLAIN` to inspect auto-swap on `dim_products JOIN events_v2` and test `SETTINGS join_use_nulls = 1`",
+        notes="1) Clarify 26.8 behavior: query_plan_join_swap_table='auto' automatically swaps smaller tables to the build side (verify with EXPLAIN), but Subqueries/CTEs and Fact×Fact joins still risk OOM.\n2) Run Live Demo #4 to prove LEFT JOIN yields 0 instead of NULL by default.",
     )
 
     # ================= M06 =================
@@ -456,7 +511,10 @@ SELECT toStartOfHour(event_time) AS hour_bucket, country,
 FROM shopflow.mv_raw_events WHERE event_type = 'purchase'
 GROUP BY hour_bucket, country;""",
         takeaway="✅ **Day 1 Wrap-Up:** Tomorrow on Day 2 we deploy a **2×2 Cluster + 3 Keepers**, build **Lab 5 (MV Pipeline)**, and run a **4-Case Incident Drill**!",
-        notes="Highlight `Decimal(38, 2)`—on ClickHouse 26.8, declaring `Decimal(18, 2)` here triggers Code 36 BAD_ARGUMENTS.",
+        notes=(
+            "1) Highlight Decimal(38, 2): sum(Decimal(10,2)) widens to Decimal128 (38,2) to prevent overflow—declaring Decimal(18, 2) triggers Code 36 BAD_ARGUMENTS.\n"
+            "2) Pro tip for MV target DDL: never guess return types—run SELECT toTypeName(sum(amount)), toTypeName(count()), toTypeName(uniqState(user_id)) FROM shopflow.events_v2 LIMIT 1 and copy the exact types."
+        ),
     )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)

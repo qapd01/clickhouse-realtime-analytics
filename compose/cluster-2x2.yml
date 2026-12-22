@@ -127,3 +127,9 @@ volumes:
   ch_s1_r2_data:
   ch_s2_r1_data:
   ch_s2_r2_data:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 198.18.20.0/24

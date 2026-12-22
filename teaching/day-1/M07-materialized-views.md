@@ -126,6 +126,17 @@ DROP TABLE IF EXISTS shopflow.demo_src;
 > revenue SimpleAggregateFunction(sum, Decimal(38, 2))
 > ```
 > และใน `SELECT` ของ MV ใช้ `sum(toDecimal64(amount, 2)) AS revenue` มิฉะนั้นตอน `INSERT` ผ่าน MV จะเกิด error ชนิดข้อมูลไม่ตรงกัน (`Cannot convert column ... to Decimal(38, 2)` หรือ type mismatch)
+>
+> **ทริคเช็ก Type ก่อนสร้าง Target Table (ไม่ต้องเดาเอง):**
+> ```sql
+> SELECT
+>     toTypeName(amount)             AS col_type,        -- Decimal(10, 2)
+>     toTypeName(sum(amount))        AS sum_type,        -- Decimal(38, 2)
+>     toTypeName(count())            AS cnt_type,        -- UInt64
+>     toTypeName(uniqState(user_id)) AS uniq_state_type  -- AggregateFunction(uniq, UInt32)
+> FROM shopflow.events_v2
+> LIMIT 1;
+> ```
 
 ### ตารางเปรียบเทียบ `AggregateFunction` vs `SimpleAggregateFunction`
 

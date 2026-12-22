@@ -2,7 +2,7 @@
 
 **หลักสูตร:** Real-Time Analytics with ClickHouse — From Zero to Production
 **รูปแบบ:** 2 วัน hands-on workshop · ~30 คน · **เวลาสอนจริง 345 นาที/วัน** (หลังหักพัก 30 + กลางวัน 45) + **buffer 30 นาที (16:00–16:30)**
-**ที่มา:** โครงหลักสูตร ODT + technical spine (Nova) + learning design (Athena) + v3 pacing refinement
+**ที่มา:** โครงหลักสูตร ODT + technical & learning design review (v3 pacing refinement)
 **สถานะ:** v3 ล็อกโครงสร้างและเวลาพร้อมใช้งานจริง (รุ่นอ้างอิง ClickHouse `26.8` LTS)
 
 ---
@@ -43,9 +43,9 @@
 ## 3. Prerequisites (Day 0 prework)
 
 - Docker Engine + Compose v2 (`docker run hello-world` ผ่าน), CLI พื้นฐาน, SQL พื้นฐาน
-- RAM ≥ 8 GB (แนะนำ 16), disk ว่าง ≥ 20 GB, CPU 4 core+, port 8123 / 9000 / 9092 ว่าง
+- RAM ≥ 8 GB (แนะนำ 16), disk ว่าง ≥ 20 GB, CPU 4 core+, port `8123–8126` / `9000–9003` / `9363` / `19092` ว่าง
 - Mac/Win: Docker Desktop ตั้ง memory ≥ 8 GB
-- pre-pull image: `clickhouse/clickhouse-server`, `clickhouse/clickhouse-keeper`, `redpanda`, `minio`
+- pre-pull image: `clickhouse/clickhouse-server:26.8`, `clickhouse/clickhouse-keeper:26.8`, `redpandadata/redpanda:v24.2.4`
 - ไม่ต้องมีประสบการณ์ ClickHouse มาก่อน
 
 ---
@@ -97,7 +97,7 @@
 
 | Lab | ชื่อ | เวลา | Dataset | สิ่งที่ได้ | Checkpoint |
 |---|---|---|---|---|---|
-| L0 | First contact | 15 | snapshot สำเร็จรูป | ต่อได้ ดู compression ratio | "ทำไม COUNT(*) ถูกกว่า SELECT *" |
+| L0 | First contact | 15 | ShopFlow SQL (`sql/00_setup.sql`) | ต่อได้ โหลด dataset ดู compression ratio | "ทำไม COUNT(*) ถูกกว่า SELECT *" |
 | Lab 1 | Anatomy + part explosion | 45 | generated events | เห็น part/merge/disk, เข้าใจ batch insert | ทำนายจำนวน part ก่อนรัน |
 | Lab 2 | Schema A/B benchmark | 40 | ชุดเดิม | พิสูจน์ว่า ORDER BY/partition/codec เปลี่ยนต้นทุนจริง | อธิบายว่าทำไมแบบที่ชนะชนะ |
 | Lab 3 | Batch + `async_insert` + dedupe (in-class) | 25 | ไฟล์ตัวอย่าง | โหลดไฟล์, `async_insert`, ส่งซ้ำดู dedupe | duplicate เกิดขั้นไหน แก้ที่ไหน |
@@ -113,7 +113,7 @@
 
 ## 7. Live Demos (7 ตัว สั้นแต่จำได้)
 
-1. `clickhouse-local` อ่าน Parquet บรรทัดเดียว ไม่ต้องมี server — ช่วงเปิด
+1. First contact: รัน query แรกบน `numbers(6)` และสร้างชุดข้อมูล ShopFlow (`make setup`) ภายใน ~2 วินาที — ช่วงเปิด
 2. merge สด: insert 1M แถว แล้วเปิด `system.merges` ระหว่างสอน
 3. `EXPLAIN indexes=1` ให้เห็น sparse index prune
 4. `join_use_nulls` gotcha: LEFT JOIN ได้ `0` ไม่ใช่ `NULL` → แก้ด้วย `join_use_nulls=1`
@@ -187,8 +187,8 @@
 
 ## 12. Trainer Prep
 
-- **Lab repo:** `compose/single-node.yml`, `compose/cluster-2x2.yml` (+ keeper ×3), `data/` snapshot + load scripts, `labs/01..07` (starter/solution/checkpoint.sql), `incidents/` seed 4 เคส, `Makefile` (up-1, up-cluster, load, lab1…)
-- Dataset: snapshot Parquet จาก datasets.clickhouse.com (hits, nyc_taxi, wikistat) — **ต้อง verify URL จริงก่อนวันสอน** และเตรียม offline tarball (wifi ที่ venue มักไม่พอสำหรับ 30 คน)
+- **Lab repo:** `compose/single-node.yml`, `compose/cluster-2x2.yml` (+ keeper ×3), `sql/00_setup.sql` (ShopFlow generator), `labs/01..07` (`starter`/`solution`/`checkpoint.sql`), `incidents/seed-incidents.sh` (4 เคส), `Makefile` + `run.bat` (`up-1`, `setup`, `lab1`..`lab7`, `up-cluster`)
+- **Dataset:** ใช้ ShopFlow SQL generator (`sql/00_setup.sql`) สร้างข้อมูล deterministic ในเครื่อง 100% offline (`dim_products` 50k, `dim_users` 1M, `gen_events` 10M) — ไม่ต้องพึ่ง Wi-Fi หน้างาน และใช้ช่วงเวลา 30 วันย้อนหลังจาก `now()` ทำให้ TTL ทำงานตรงทุกวันที่สอน
 - Pin version ให้ตรงกันทุกเครื่อง, pre-pull images, รัน lab ทุกตัวบนเครื่องผู้เรียนจริง 1 เครื่องก่อนสอน
 - พิมพ์: cheat sheet, role cards, pairing matrix, เฉลย checkpoint, incident cards
 - Cluster กลางสำรอง 1 ชุดสำหรับคนที่ Docker มีปัญหา (สำคัญมากกับ 30 คน), teardown script, backup snapshot

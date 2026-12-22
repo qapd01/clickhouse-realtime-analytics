@@ -99,45 +99,142 @@ ORDER BY revenue DESC;
 | `uniqCombined(x)` | Array → Hash Table → HyperLogLog | ต่ำมาก (ปรับตาม cardinality) | ประมาณค่า (แม่นกว่า `uniq` ในหลายเคส) | งานที่ cardinality กว้างมากและต้องการประหยัด RAM |
 | `uniqExact(x)` | Exact Hash Table เก็บทุกค่า | สูงมาก (โตตามจำนวนค่าที่ไม่ซ้ำ) | แม่นยำ 100% | งานบัญชี/การเงินที่ห้ามคลาดเคลื่อนแม้แต่ 1 คน |
 
-### ตัวอย่าง Approximate, Behavioral และ Window Functions บน `shopflow.events_v2`
+### ตัวอย่างหลักบนสไลด์ (`shopflow.events_v2` — ตรงกับสไลด์หน้า 21 เป๊ะ)
 
 ```sql
--- 1) เทียบ uniq vs uniqExact + quantiles + topK
+-- 1) DAU: เทียบแม่นยำ (uniqExact) vs ประมาณการเร็วและกิน RAM น้อยกว่ามาก (uniq / HLL)
+SELECT toDate(event_time) AS d, uniqExact(user_id) AS dau_exact, uniq(user_id) AS dau_approx
+FROM shopflow.events_v2 GROUP BY d ORDER BY d;
+
+-- 2) Funnel: page_view -> add_to_cart -> purchase ภายใน 7 วัน (604,800 วินาที)
+SELECT level, count() AS users FROM (
+    SELECT user_id,
+           windowFunnel(604800)(event_time, event_type='page_view', event_type='add_to_cart', event_type='purchase') AS level
+    FROM shopflow.events_v2 GROUP BY user_id
+) GROUP BY level ORDER BY level;
+
+-- 3) Aggregate Combinator (-If) + Percentile (quantilesIf) + Top-K
+SELECT country, countIf(event_type = 'purchase') AS orders,
+       quantilesIf(0.5, 0.95)(amount, event_type = 'purchase') AS p50_p95,
+       topK(5)(product_id) AS hot_items
+FROM shopflow.events_v2 GROUP BY country;
+```
+
+### คู่มือเทียบ Before vs After ทั้ง 3 Query (ไว้สาธิตสดในห้อง)
+
+#### เทียบ Q1: แยกยิงวัด `memory_usage` ใน `system.query_log` (`uniqExact` vs `uniq`)
+*(รันรวมใน query เดียวเทียบได้แค่ความแม่นยำของตัวเลข — ถ้าจะเทียบ RAM ต้องแยกยิง 2 query)*
+```sql
+SELECT toDate(event_time) AS d, uniqExact(user_id) FROM shopflow.events_v2 GROUP BY d SETTINGS log_comment = 'm04_exact';
+SELECT toDate(event_time) AS d, uniq(user_id)      FROM shopflow.events_v2 GROUP BY d SETTINGS log_comment = 'm04_approx';
+SYSTEM FLUSH LOGS;
+
+SELECT log_comment, query_duration_ms, formatReadableSize(memory_usage) AS peak_ram
+FROM system.query_log
+WHERE type = 'QueryFinish' AND log_comment IN ('m04_exact', 'm04_approx')
+ORDER BY event_time DESC LIMIT 2;
+```
+*(ผลจริงบน 2M แถว: `m04_exact` ~`41.68 MiB` vs `m04_approx` ~`29.37 MiB` — บนข้อมูล 50M+ users จะต่างกันระดับหลาย GB vs หลักสิบ MB)*
+
+#### เทียบ Q2: วิธีอธิบาย `windowFunnel` + เทียบกับท่า SQL ปกติ (`LEFT JOIN`)
+
+> **วิธีเล่าในห้อง (อุปมาเกมผ่านด่าน 3 ด่านจับเวลา 7 วัน):**
+> - **ด่าน 1** `page_view` → **ด่าน 2** `add_to_cart` → **ด่าน 3** `purchase` (ต้องเรียงตามเวลาภายใน `604,800` วินาที = 7 วัน)
+> - Subquery ชั้นในให้คะแนน `level` (`0..3`) ของแต่ละ `user_id` ว่าไปไกลสุดถึงด่านไหน จากนั้นชั้นนอกนับรวมว่ามีกี่คนที่หยุดอยู่แต่ละด่าน
+> - **เทียบกับท่า SQL ปกติ (Self-JOIN 2 รอบ, ~35 บรรทัด):** ต้องสแกนตาราง 3 รอบ + Range `LEFT JOIN` และใน ClickHouse ที่ค่า default คือ `join_use_nulls = 0` ยังต้องคอยดัก `toDateTime(0)` เอง (ปูทางเข้าสู่ M05!)
+
+```sql
+-- เทียบท่าปกติ (Self-JOIN 2 รอบ — ได้เลข level 1..3 ตรงกับ windowFunnel เป๊ะ: 715,536 / 38,272 / 75)
+WITH
+views AS (
+    SELECT user_id, event_time AS t1
+    FROM shopflow.events_v2
+    WHERE event_type = 'page_view'
+),
+carts AS (
+    SELECT v.user_id, v.t1, min(c.event_time) AS t2
+    FROM views v
+    LEFT JOIN shopflow.events_v2 c
+      ON c.user_id = v.user_id
+     AND c.event_type = 'add_to_cart'
+     AND c.event_time >= v.t1
+     AND c.event_time <= v.t1 + INTERVAL 7 DAY
+    GROUP BY v.user_id, v.t1
+),
+purchases AS (
+    SELECT c.user_id, c.t1, c.t2, min(p.event_time) AS t3
+    FROM carts c
+    LEFT JOIN shopflow.events_v2 p
+      ON p.user_id = c.user_id
+     AND p.event_type = 'purchase'
+     AND c.t2 > toDateTime(0)   -- กันคนที่ไม่มี cart (default 1970-01-01 เมื่อ join_use_nulls = 0)
+     AND p.event_time >= c.t2
+     AND p.event_time <= c.t1 + INTERVAL 7 DAY
+    GROUP BY c.user_id, c.t1, c.t2
+),
+user_level AS (
+    SELECT
+        user_id,
+        max(multiIf(
+            t3 > toDateTime(0), 3,
+            t2 > toDateTime(0), 2,
+            1
+        )) AS level
+    FROM purchases
+    GROUP BY user_id
+)
+SELECT level, count() AS users
+FROM user_level
+GROUP BY level
+ORDER BY level;
+```
+
+#### เทียบ Q3: ท่า Standard SQL (`CASE WHEN` + Subquery Top-5) vs ClickHouse (`countIf` + `quantilesIf` + `topK`)
+ใน Postgres/MySQL ถ้าจะหา Orders + Percentile ราคา + Top-5 สินค้าฮิตแยกตามประเทศในตารางเดียวกัน ต้องเขียน 2 CTEs แล้ว JOIN กลับ:
+```sql
+-- ท่า Standard SQL (ต้องสแกนตาราง 2 รอบ + JOIN กลับ)
+WITH stats AS (
+    SELECT
+        country,
+        SUM(CASE WHEN event_type = 'purchase' THEN 1 ELSE 0 END) AS orders,
+        PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY CASE WHEN event_type = 'purchase' THEN amount END) AS p50,
+        PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY CASE WHEN event_type = 'purchase' THEN amount END) AS p95
+    FROM events_v2
+    GROUP BY country
+),
+hot AS (
+    SELECT country, ARRAY_AGG(product_id ORDER BY cnt DESC) AS hot_items
+    FROM (
+        SELECT country, product_id, COUNT(*) AS cnt,
+               ROW_NUMBER() OVER (PARTITION BY country ORDER BY COUNT(*) DESC) AS rn
+        FROM events_v2
+        GROUP BY country, product_id
+    ) t
+    WHERE rn <= 5
+    GROUP BY country
+)
+SELECT s.*, h.hot_items
+FROM stats s JOIN hot h USING (country);
+```
+เทียบกับ ClickHouse ที่จบใน **4 บรรทัด สแกนรอบเดียว** (`countIf` + `quantilesIf` + `topK(5)`)!
+
+### ตัวอย่างเสริม / Bonus (สำหรับโชว์ `LIMIT n BY` และ Window Function เพิ่มเติม)
+
+```sql
+-- Bonus A) Top-3 สินค้าขายดีของแต่ละประเทศ (ไม่ต้องเขียน subquery + row_number())
 SELECT
     country,
-    uniq(user_id) AS approx_buyers,
-    uniqExact(user_id) AS exact_buyers,
-    quantiles(0.5, 0.95, 0.99)(amount) AS amount_p50_p95_p99,
-    topK(3)(product_id) AS top3_products
+    product_id,
+    count() AS orders,
+    sum(amount) AS revenue
 FROM shopflow.events_v2
 WHERE event_type = 'purchase'
   AND event_time >= now() - INTERVAL 7 DAY
-GROUP BY country
-ORDER BY approx_buyers DESC;
+GROUP BY country, product_id
+ORDER BY country ASC, revenue DESC
+LIMIT 3 BY country;
 
--- 2) Behavioral Analytics: Funnel ภายใน 1 ชั่วโมง (3600 วินาที)
---    page_view -> add_to_cart -> checkout_start -> purchase
-SELECT
-    max_step,
-    count() AS users
-FROM (
-    SELECT
-        user_id,
-        windowFunnel(3600)(
-            event_time,
-            event_type = 'page_view',
-            event_type = 'add_to_cart',
-            event_type = 'checkout_start',
-            event_type = 'purchase'
-        ) AS max_step
-    FROM shopflow.events_v2
-    WHERE event_time >= now() - INTERVAL 7 DAY
-    GROUP BY user_id
-)
-GROUP BY max_step
-ORDER BY max_step;
-
--- 3) Window Function: ยอดขายรายวัน + ค่าเฉลี่ยเคลื่อนที่ 7 วัน (7-day Moving Average) แยกตามประเทศ
+-- Bonus B) Window Function: ยอดขายรายวัน + ค่าเฉลี่ยเคลื่อนที่ 7 วัน (7-day Moving Average) แยกตามประเทศ
 WITH daily AS (
     SELECT
         country,

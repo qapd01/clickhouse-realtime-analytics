@@ -62,6 +62,17 @@ VALUES (9990001, 101, 501, 250.00, 'paid', 1);
 - **`wait_for_async_insert = 1` (แนะนำเป็นหลัก):** Client จะรอจนกว่า server flush ลงดิสก์สำเร็จจริงก่อนตอบ OK — ได้ทั้งความปลอดภัย (ไม่เงียบหายถ้า server ดับ) และได้ backpressure อัตโนมัติ (ถ้าตั้งเป็น `0` จะเป็น fire-and-forget เสี่ยงข้อมูลหายหรือ error เงียบ)
 - **อัปเดตสำคัญตั้งแต่ `26.2+`:** `deduplicate_insert = 'enable'` รองรับการทำงานร่วมกับ `async_insert` แล้ว (แยกตาม user query) ช่วยลดปัญหาข้อมูลซ้ำเมื่อ client retry
 
+**คำถามที่ผู้เรียนมักถาม: *"ทำไมต้องเปิด async แล้วดันมา wait?"***  
+> ให้เปรียบเทียบเหมือน **การแชร์รถตู้ vs แท็กซี่คนละคัน**:  
+> - **`async_insert = 1` (แชร์รถตู้):** แทนที่ Client 100 คนจะต่างคนต่างเรียกแท็กซี่คนละคัน (1 `INSERT` = 1 Part จนถนนติด / `Too many parts`) ClickHouse จะจับทุกคนขึ้นรถตู้คันเดียวกันใน Buffer เพื่อออกรถพร้อมกันเป็น Part เดียว  
+> - **`wait_for_async_insert = 1` (รอจนถึงที่หมาย):** Client จะยังไม่ถือว่าจบงานจนกว่ารถตู้จะออกและส่งข้อมูลลง Disk เรียบร้อยแล้ว ClickHouse ถึงจะตอบ OK กลับไป
+
+| การตั้งค่า | พฤติกรรมการทำงาน | ข้อดี / ข้อเสีย | เหมาะกับงานแบบไหน |
+|---|---|---|---|
+| **`async_insert = 0`** *(Sync ปกติ)* | 1 `INSERT` สร้าง 1 Part ทันที | ข้อมูลชัวร์ แต่ถ้ายิงถี่ๆ ทีละไม่กี่แถวจะเจอ `Too many parts` | งาน Batch ใหญ่ๆ อยู่แล้ว (10,000–100,000 แถว/ครั้ง) |
+| **`async_insert = 1` + `wait = 1`** *(Safe Async)* | พักรวมใน Buffer แล้ว Flush เป็น Part เดียว + Client รอจนลง Disk | ไม่พังเรื่อง Parts และข้อมูลไม่หาย (ถ้า Error Client รู้ตัวและ Retry ได้) แลกกับรอเพิ่มนิดหน่อยตาม Timeout | ยิงถี่ๆ ทีละน้อยจากหลาย Service โดยข้อมูลหายไม่ได้ |
+| **`async_insert = 1` + `wait = 0`** *(Fire & Forget)* | โยนเข้า Buffer ปุ๊บ ตอบ OK ทันที ไม่รอ Flush | เร็วที่สุด Latency ต่ำสุด แต่ถ้า Server ดับหรือ Data ผิด Format ข้อมูลหายเงียบ | Log, Telemetry, Metrics ที่ยอมรับการตกหล่นได้บ้าง |
+
 แหล่งอ้างอิง: [Bulk Inserts](https://clickhouse.com/docs/concepts/features/operations/insert/bulkinserts), [Asynchronous Inserts](https://clickhouse.com/docs/concepts/features/operations/insert/asyncinserts)
 
 ---
@@ -80,14 +91,20 @@ flowchart LR
 
 ### 3.2 กลไกกันซ้ำ 2 ระดับใน ClickHouse
 
-1. **ระดับ Block (Block Deduplication):**
-   - บน `MergeTree` ธรรมดา (non-replicated) **ปิดไว้เป็น default** (`non_replicated_deduplication_window = 0`) — ถ้ารัน `INSERT` เดิมซ้ำ ข้อมูลจะเข้าซ้ำทันที
-   - บน `ReplicatedMergeTree` (จะลงมือทำใน M08) ClickHouse คำนวณ hash checksum ของแต่ละ block อัตโนมัติเพื่อกัน block ซ้ำ
-   - **`insert_deduplication_token`:** หาก batch มีคอลัมน์ที่ค่าเปลี่ยนทุกรอบที่ retry (เช่น `now()` หรือ `generateUUIDv4()`) checksum จะไม่เท่าเดิม ให้ระบุ token คงที่ต่อ batch/partition เช่น:
+1. **ระดับ Block (Block Deduplication: Hash อัตโนมัติ vs `insert_deduplication_token`):**
+   - **แบบที่ 1 — ไม่ใส่ Token (Hash อัตโนมัติ):** บน `ReplicatedMergeTree` ClickHouse คำนวณ hash checksum ของเนื้อหาทั้งก้อนเพื่อกัน block ซ้ำ แต่ถ้ารอบ Retry **ลำดับแถวสลับ** (เจอบ่อยกับ Spark/Kafka) หรือมีคอลัมน์อย่าง `synced_at` / `now()` / `generateUUIDv4()` ที่ค่าขยับ → Hash ไม่ตรง → **เขียนซ้ำทันที**
+   - **แบบที่ 2 — ใส่ `insert_deduplication_token` (แนะนำใน Production):** Client แปะป้ายชื่อ Batch เอง ClickHouse จะข้ามการเช็ก Hash เนื้อหาแล้วเช็กซ้ำจาก Token แทน → แม้ลำดับแถวหรือเวลาจะขยับตอน Retry ก็ยังปัดตกไม่เขียนซ้ำและตอบ OK กลับให้:
      ```sql
-     INSERT INTO ... SETTINGS insert_deduplication_token = 'batch-2026-11-29-001' VALUES (...);
+     -- ยิงรอบ 1 (ลง Disk สำเร็จ แต่ Network หลุด) & รอบ 2 (Client Retry)
+     INSERT INTO orders (order_id, amount, synced_at)
+     SETTINGS insert_deduplication_token = 'dag_orders_20261215_chunk_01'
+     VALUES (101, 500, now()), (102, 300, now());
      ```
-     ช่วยให้ retry ได้อย่าง **idempotent** จริง ๆ
+   - **ข้อควรระวังเมื่อใช้งานจริง:**
+     - **ห้ามตั้ง Token ซ้ำกับข้อมูลชุดใหม่** (จะโดนปัดตกหายเงียบ) — นิยมผูกกับรอบงาน เช่น `dag_id + run_id + chunk_index` หรือ `topic:partition:offset_range`
+     - **มีอายุจำกัด (Sliding Window):** `ReplicatedMergeTree` จำ default แค่ **100 blocks ล่าสุดต่อ partition** หรือ **7 วัน** (`replicated_deduplication_window` / `replicated_deduplication_window_seconds`) — ออกแบบมาเพื่อกัน **Retry ระยะสั้น** เท่านั้น
+     - **Single-node `MergeTree` ปิดอยู่เป็นค่าเริ่มต้น** (`non_replicated_deduplication_window = 0`) — ถ้ารัน `INSERT` เดิมซ้ำข้อมูลจะเข้าซ้ำทันที ต้องเปิดเพิ่มตอน `CREATE TABLE` ถ้าจะใช้แบบไม่ Replicate
+     - **กันได้เฉพาะ Retry ก้อนเดิม:** ถ้า Batch ใหม่ (`chunk_02`) มี `order_id` เดิมพร้อมค่าอัปเดตเข้ามา ClickHouse จะเขียนเพิ่มตามปกติ — ตรงนี้ต้องส่งไม้ต่อให้ **Row-level Dedupe (`ReplacingMergeTree`)** จัดการ
 
 2. **ระดับแถว (Row-level Deduplication ด้วย `ReplacingMergeTree(version)`):**
    - เหมาะทั้งกรณีข้อมูลซ้ำข้าม batch และกรณี **อัปเดตสถานะ** (เช่น `order_id` เดิมเปลี่ยนจาก `'paid'` version 1 → `'refunded'` version 2)
@@ -163,6 +180,24 @@ INSERT INTO shopflow.orders
 SETTINGS async_insert = 1, wait_for_async_insert = 1
 VALUES (9990002, 102, 502, 490.00, 'paid', 1);
 ```
+
+**วิธีเช็กผล Step 1 & Step 2 ให้ผู้เรียนเห็นจริง (ก่อนไปต่อ):**
+```sql
+-- เช็ก Step 1: เห็น Batch 50,000 แถวเป็น 1 Part เดียว
+SELECT name, rows, part_type, active
+FROM system.parts
+WHERE database = 'shopflow' AND table = 'orders' AND active
+ORDER BY name;
+
+-- เช็ก Step 2: พิสูจน์ว่าวิ่งผ่าน Async Buffer และ Flush ลง Disk สำเร็จ (status = 'Ok')
+SYSTEM FLUSH LOGS;
+SELECT query_id, flush_query_id, status, bytes, flush_time
+FROM system.asynchronous_insert_log
+WHERE database = 'shopflow' AND table = 'orders'
+ORDER BY event_time DESC
+LIMIT 5;
+```
+> **ดักคำถามในห้อง:** *"ทำไม Step 2 เห็นเป็น 2 Parts แยกกัน ไม่รวมเป็น Part เดียว?"* → เพราะเรากดรันทีละคำสั่งห่างกันเกิน `async_insert_busy_timeout_ms` (default **200 ms**) รถตู้คันแรกเลยออกไปแล้ว! แต่ถ้าหลาย Service ยิงพร้อมกันภายใน 200 ms จะเห็นหลายแถวใน `system.asynchronous_insert_log` มี **`flush_query_id` เดียวกัน** = รวมออกเป็น 1 Part เดียวครับ
 
 ### ขั้นที่ 2: จำลองการส่งซ้ำ / อัปเดตสถานะเป็น `version = 2` (At-Least-Once)
 ```sql

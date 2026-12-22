@@ -1,1 +1,5 @@
 documents/
+__pycache__/
+*.pyc
+.gmem/
+.DS_Store

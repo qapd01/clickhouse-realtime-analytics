@@ -293,7 +293,41 @@ def build_day1(out_path: Path):
             "**Kafka Engine (ภาพรวม 5 นาที):** ใช้อ่าน stream + MV เขียนลงตารางปลายทาง — **ไม่ได้ Exactly-Once โดยตัวมันเอง** ต้องออกแบบปลายทางให้รองรับ idempotent/dedupe เสมอ",
         ],
         callout=("warn", "กับดักที่เจอบ่อย", "`ReplacingMergeTree` ทำ Dedupe แบบ **Eventual (ตอน Merge)** — ก่อน Merge ยังเห็นแถวซ้ำ ต้องอ่านด้วย `FINAL` หรือ `argMax()`"),
-        notes="อธิบายว่าทำไม `wait_for_async_insert = 1` ถึงสำคัญ: ถ้าตั้งเป็น 0 เซิร์ฟเวอร์จะตอบ OK ก่อนเขียนลงดิสก์ ถ้าเครื่องดับข้อมูลใน buffer จะหาย",
+        notes=(
+            "1) wait_for_async_insert = 1 สำคัญ: ถ้าเป็น 0 เซิร์ฟเวอร์ตอบ OK ก่อนลงดิสก์ เครื่องดับข้อมูลหาย\n"
+            "2) insert_deduplication_token: ปกติ ReplicatedMergeTree เช็กซ้ำด้วย Hash เนื้อหา แต่ถ้าตอน Retry ลำดับแถวสลับหรือมีคอลัมน์ now()/synced_at ขยับ Hash จะไม่ตรงและเขียนซ้ำ → ใส่ token เอง เช่น 'dag_run_chunk01' จะกัน retry ซ้ำได้ชัวร์\n"
+            "   ข้อควรระวัง: ห้ามใช้ token ซ้ำกับข้อมูลใหม่ (หายเงียบ), จำแค่ 100 blocks/7 วัน (กัน retry ระยะสั้น), Single-node MergeTree ปิดไว้เป็น default, และถ้าเป็น batch ใหม่ที่แก้ค่า order_id เดิมต้องส่งต่อให้ ReplacingMergeTree"
+        ),
+    )
+
+    add_table_slide(
+        prs,
+        kicker="M03 · Deep Dive: async_insert",
+        title="ทำไมต้องเปิด async_insert แล้วดันมา wait? (อุปมาแชร์รถตู้)",
+        headers=["การตั้งค่า", "พฤติกรรมการทำงาน", "ข้อดี / ข้อเสีย", "เหมาะกับงานแบบไหน"],
+        rows=[
+            [
+                "`async_insert = 0`\n(Sync ปกติ · แท็กซี่คนละคัน)",
+                "1 `INSERT` สร้าง 1 Part ทันที",
+                "ข้อมูลชัวร์ แต่ถ้ายิงถี่ๆ ทีละไม่กี่แถวจะเจอ `Too many parts`",
+                "งาน Batch ใหญ่ๆ อยู่แล้ว (10,000–100,000 แถว/ครั้ง)",
+            ],
+            [
+                "`async_insert = 1` +\n`wait = 1` (Safe Async · แชร์รถตู้ + รอถึงที่หมาย)",
+                "พักรวมใน Buffer แล้ว Flush เป็น Part เดียว + Client รอจนลง Disk",
+                "ไม่พังเรื่อง Parts และข้อมูลไม่หาย (Error รู้ตัวและ Retry ได้) แลกกับรอเพิ่มนิดหน่อยตาม Timeout",
+                "ยิงถี่ๆ ทีละน้อยจากหลาย Service โดยข้อมูลหายไม่ได้",
+            ],
+            [
+                "`async_insert = 1` +\n`wait = 0` (Fire & Forget · ขึ้นรถตู้แล้วเดินหนี)",
+                "โยนเข้า Buffer ปุ๊บ ตอบ OK ทันที ไม่รอ Flush",
+                "เร็วสุด Latency ต่ำสุด แต่ถ้า Server ดับหรือ Data ผิด Format ข้อมูลหายเงียบ",
+                "Log, Telemetry, Metrics ที่ยอมรับการตกหล่นได้บ้าง",
+            ],
+        ],
+        col_widths=[2.6, 2.7, 3.63, 2.9],
+        footnote="🚐 **จำง่ายๆ:** `async_insert = 1` = จับ Client 100 คนขึ้นรถตู้คันเดียวกันออกเป็น Part เดียว · `wait_for_async_insert = 1` = รอจนรถตู้ส่งของลง Disk เรียบร้อยค่อยตอบ OK",
+        notes="ใช้ภาพ 'แชร์รถตู้ vs แท็กซี่คนละคัน': 100 client เรียกแท็กซี่คนละคัน = 100 Parts ถนนติด (Too many parts) แต่พอแชร์รถตู้ (`async_insert = 1`) + รอจนถึงที่หมาย (`wait_for_async_insert = 1`) ก็ออกเป็น Part เดียวโดยที่ข้อมูลไม่หายและมี Backpressure",
     )
 
     add_lab_slide(
@@ -344,12 +378,33 @@ SELECT level, count() AS users FROM (
     FROM shopflow.events_v2 GROUP BY user_id
 ) GROUP BY level ORDER BY level;
 
--- 3) Aggregate Combinator (-If) + Percentile (quantiles) + Top-K
+-- 3) Aggregate Combinator (-If) + Percentile (quantilesIf) + Top-K
 SELECT country, countIf(event_type = 'purchase') AS orders,
-       quantiles(0.5, 0.95)(amount) AS p50_p95, topK(5)(product_id) AS hot_items
+       quantilesIf(0.5, 0.95)(amount, event_type = 'purchase') AS p50_p95,
+       topK(5)(product_id) AS hot_items
 FROM shopflow.events_v2 GROUP BY country;""",
         takeaway="💡 **ตรวจสอบต้นทุนทุกครั้ง:** ใช้ `EXPLAIN indexes = 1` และเช็ก `read_rows` / `memory_usage` ใน `system.query_log`",
         notes="เน้นให้เห็นว่า `uniq()` ใช้ HyperLogLog คลาดเคลื่อน ~1-2% แต่ประหยัด RAM และเร็วกว่า `uniqExact()` มากสำหรับ Dashboard",
+    )
+
+    add_two_col_slide(
+        prs,
+        kicker="M04 · Before vs After",
+        title="Standard SQL (RDBMS) vs ClickHouse Idioms — ต่างกันแค่ไหน?",
+        left_title="🐢 Standard SQL (Postgres / MySQL)",
+        left_items=[
+            "**Q1 (DAU):** `COUNT(DISTINCT user_id)` — เก็บ Hash Set เต็มใน RAM โตเป็นเส้นตรงจนเสี่ยง OOM บนข้อมูล 50M+ users",
+            "**Q2 (Funnel 7 วัน):** ต้องเขียน 3 CTEs + 2 Range Self-JOIN (~35 บรรทัด, สแกนตาราง 3 รอบ) และต้องคอยดัก `NULL` / `toDateTime(0)` เอง",
+            "**Q3 (Stats + Top-5):** `SUM(CASE WHEN ...)` ยาวเหยียด + `PERCENTILE_CONT` (ต้อง sort) + แยก Subquery หา Top-5 สินค้ามา JOIN กลับ",
+        ],
+        right_title="⚡ ClickHouse Idioms",
+        right_items=[
+            "**Q1 (DAU):** `uniq(user_id)` กิน RAM คงที่หลักสิบ KB — แยกยิงเทียบกับ `uniqExact` แล้วเช็ก `memory_usage` ใน `system.query_log`",
+            "**Q2 (Funnel 7 วัน):** `windowFunnel(604800)(...)` แค่ **6 บรรทัด สแกนรอบเดียว** ไม่มี JOIN เพิ่มด่านที่ 4 แค่เติม 1 เงื่อนไข",
+            "**Q3 (Stats + Top-5):** `countIf` + `quantilesIf` + `topK(5)` **จบในสแกนเดียว** ไม่ต้องเขียน `CASE WHEN` หรือ Subquery ซ้อน",
+        ],
+        footer_note="📌 โค้ดเทียบเต็มทั้ง 3 คู่ (Q1 Benchmark RAM, Q2 Self-JOIN 35 บรรทัด, Q3 CASE WHEN) อยู่ใน `teaching/day-1/M04-sql-analytics.md`",
+        notes="ใช้สไลด์นี้สรุปให้เห็นคุณค่าทันที: ไม่ใช่แค่เขียนสั้นลง แต่ลดจำนวนรอบสแกนตารางและลด RAM ลงมหาศาล (Q1 บน 2M แถวก็เห็น RAM ต่าง ~42% แล้ว: 41.68 MiB vs 29.37 MiB)",
     )
 
     add_two_col_slide(
@@ -358,9 +413,9 @@ FROM shopflow.events_v2 GROUP BY country;""",
         title="JOIN ใน ClickHouse ต่างจาก PostgreSQL / MySQL อย่างไร",
         left_title="กติกา & กับดักของ JOIN",
         left_items=[
-            "**Hash Join (default):** โหลด **ตารางฝั่งขวาทั้งหมดเข้า RAM** → วางตารางเล็กไว้ขวาเสมอ!",
+            "**Hash Join:** โหลดฝั่ง Build (ขวา) เข้า RAM → ควรวางตารางเล็กไว้ขวาเสมอ *(ใน `26.8` มี `query_plan_join_swap_table = 'auto'` ช่วยสลับให้อัตโนมัติ แต่จะพลาดได้เมื่อเป็น Subquery/CTE)*",
             "**`join_use_nulls = 0` (Live Demo #4):** `LEFT JOIN` ที่ไม่เจอคู่จะได้ `0` หรือ `''` ไม่ใช่ `NULL`!",
-            "**ตารางขวาใหญ่เกิน RAM:** สลับไปใช้ `join_algorithm = 'grace_hash'` หรือ `'partial_merge'` (spill ลงดิสก์)",
+            "**ใหญ่ทั้ง 2 ฝั่ง (Fact × Fact):** สลับข้างไหนก็เกิน RAM → ใช้ `join_algorithm = 'grace_hash'` หรือ `'partial_merge'` (spill ลงดิสก์)",
             "**Distributed Table:** ต้องใช้ `GLOBAL JOIN` เพื่อลดการส่งตารางซ้ำข้ามทุก shard",
         ],
         right_title="ทางเลือกที่เร็วกว่า JOIN",
@@ -371,8 +426,8 @@ FROM shopflow.events_v2 GROUP BY country;""",
         ],
         left_color=C_RED,
         right_color=C_GREEN,
-        footer_note="🎯 **Exercise (15 นาที):** เทียบ `events_v2 JOIN dim_products` (วางขวา vs วางซ้าย) และทดสอบ `SET join_use_nulls = 1`",
-        notes="รัน Live Demo #4 ให้เห็นกับตาว่า LEFT JOIN คืนค่า 0 ไม่ใช่ NULL — จุดนี้ทำรายงานการเงินเพี้ยนมานักต่อนักแล้ว",
+        footer_note="🎯 **Exercise (15 นาที):** รัน `EXPLAIN` ดู auto-swap ของ `dim_products JOIN events_v2` และทดสอบ `SETTINGS join_use_nulls = 1`",
+        notes="1) ย้ำความต่างใน 26.8: query_plan_join_swap_table='auto' ช่วยสลับตารางเล็กไปขวาให้แล้ว (เช็กได้ด้วย EXPLAIN) แต่ Subquery/CTE หรือ Fact×Fact ยัง OOM ได้\n2) รัน Live Demo #4 ให้เห็นกับตาว่า LEFT JOIN คืนค่า 0 ไม่ใช่ NULL — จุดนี้ทำรายงานการเงินเพี้ยนมานักต่อนักแล้ว",
     )
 
     # ================= M06 =================
@@ -448,7 +503,10 @@ SELECT toStartOfHour(event_time) AS hour_bucket, country,
 FROM shopflow.mv_raw_events WHERE event_type = 'purchase'
 GROUP BY hour_bucket, country;""",
         takeaway="✅ **Day 1 Wrap-up:** พรุ่งนี้ Day 2 เราจะขึ้น **Cluster 2×2 + Keeper 3 โหนด**, ลงมือทำ **Lab 5 (MV Pipeline)** และ **Incident Drill 4 เคส**!",
-        notes="ชี้จุด Decimal(38, 2) ว่าเป็นของจริงที่เจอบน ClickHouse 26.8 — ถ้าใส่ Decimal(18, 2) จะเจอ Code 36 BAD_ARGUMENTS ทันที",
+        notes=(
+            "1) ชี้จุด Decimal(38, 2): sum(Decimal(10,2)) ขยายเป็น Decimal128 (38,2) อัตโนมัติเพื่อกัน Overflow — ถ้าใส่ Decimal(18, 2) จะเจอ Code 36 BAD_ARGUMENTS ทันที\n"
+            "2) ทริคตอนสร้าง Target Table ไม่ต้องเดา Type เอง: รัน SELECT toTypeName(sum(amount)), toTypeName(count()), toTypeName(uniqState(user_id)) FROM shopflow.events_v2 LIMIT 1 แล้วก๊อป Type ไปใส่ CREATE TABLE ได้เลย!"
+        ),
     )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
