@@ -25,10 +25,11 @@
 
 | ต้องการตรวจเรื่อง | ไฟล์ที่ควรเปิด |
 |---|---|
-| ภาพรวมหลักสูตร, ตารางเวลา, Cut List และแนวทางสอน | [course-outline.md](course-outline.md) |
-| สไลด์สอนจริง (`.pptx` แก้ไขได้ + Speaker Notes) | [slides/th/](slides/th/) (`day-1.pptx`, `day-2.pptx`) · [slides/en/](slides/en/) |
+| ภาพรวมหลักสูตร, ตารางเวลา, Cut List และแนวทางสอน | [course-outline.md](course-outline.md) · [Google Docs ฉบับรวม 5 แท็บ](https://docs.google.com/document/d/1-u5x41QH1Xoi5a0wKvjqULXjYuB13U2f3esGSKG1itI/edit) |
+| สไลด์สอนจริง (Canva + `.pptx` แก้ไขได้ พร้อม Speaker Notes) | Canva: [Day 1 (26 หน้า)](https://www.canva.com/d/60nDlPCO8uh0aLy) · [Day 2 (20 หน้า)](https://www.canva.com/d/BrRzU6nNKQAOZEa) · Local: [slides/th/](slides/th/), [slides/en/](slides/en/) |
 | คู่มือสอนละเอียดราย Module (บทพูด + Diagram + Checkpoint) | [teaching/day-1/](teaching/day-1/) (M00–M07) · [teaching/day-2/](teaching/day-2/) (M08–M12) |
 | แบบวัดผล (Quiz 10 ข้อ Trade-off + Take-home Capstone & Rubric) | [teaching/day-2/M12-operating.md](teaching/day-2/M12-operating.md) (หัวข้อ 4–5 ท้ายไฟล์) |
+| โพยตอบคำถามเชิงลึก (12 คำถามระดับ Senior / Architect) | [documents/instructor-deep-qa.md](documents/instructor-deep-qa.md) |
 | โจทย์และเฉลย Lab ทั้ง 7 ชุด + Incident Drill | [labs/](labs/) (`starter.sql`, `solution.sql`, `checkpoint.sql`) |
 | หลักฐานการเทียบข้อมูลกับ ClickHouse `26.8` Docs + ผลรันจริง | [docs-sources.md](docs-sources.md) |
 
@@ -184,4 +185,5 @@ uv run --with python-pptx python slides/en/build_day2.py
 - `incidents/` — Incident seeding script (`seed-incidents.sh`) สำหรับ Lab 6
 - `compose/` — Docker Compose files (`single-node.yml`, `cluster-2x2.yml`) และ XML configs (`config/`)
 - `Makefile` & `run.bat` — Cross-platform lab runner (macOS/Linux & Windows)
+- `documents/instructor-deep-qa.md` — โพยตอบคำถามเชิงลึกสำหรับผู้สอน (12 คำถามระดับ Senior / Architect)
 - `docs-sources.md` — ClickHouse `26.8` LTS docs verification & test log
